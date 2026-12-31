@@ -67,6 +67,30 @@ had to carry a permanent `compliance: null` special case as a result. Now that t
 question fires, `estimate-infra.md`'s Part 7 hard-trigger-1 first clause is no longer
 permanently true — it evaluates normally against the recorded `compliance` array.
 
+**Vertical question (CQ0, asked before Q-A1c).** The canonical compliance file also carries
+**CQ0** ("What industry or sector does this workload primarily serve?"). `clarify-assemble.md`
+presents it **before** Q-A1c and uses its answer to **pre-highlight** the matching Q-A1c
+option(s) — fintech → PCI (if cardholder data) + a SOX/GLBA note, healthcare → HIPAA, govtech →
+FedRAMP, edtech → no regime but FERPA/COPPA may apply. The highlight is a hint; it **never**
+auto-confirms Q-A1c, which the user still answers explicitly (the firing discipline above is
+unchanged). CQ0 is ESSENTIAL-when-asked but defaultable to `vertical: "general"`, and never
+inferred from discovery. When `vertical ≠ general`, `compliance-core.md` Part 2b biases any
+skipped CQ1–CQ4 answer and Part 3b adds the vertical framework → control matrix (WORM
+retention, CloudTrail data events, FIPS endpoints, …) that Generate emits and Estimate prices.
+
+**Compliance follow-up sub-flow (fires only when Q-A1c selects a real regime).** When
+`compliance` resolves to one or more real regimes (not `[]`/`["unknown"]`), run
+`references/vendored/compliance/compliance-core.md` Part 1 — the source-cloud-agnostic follow-up
+questions CQ1 (data classification), CQ2 (key management), CQ3 (audit-log retention), CQ4
+(network isolation), CQ5 (attestation, optional). `clarify-assemble.md` presents them as one
+batch after the essentials; they are ESSENTIAL-when-fired but defaultable to that file's Part 2
+per-regime defaults. Record each under `design_constraints` (`data_classification`,
+`key_management`, `audit_log_retention_years`, `network_isolation`, `compliance_attestation`) per
+`references/shared/schema-preferences.md`. They drive the compliance service matrix (Config
+conformance pack, Macie, Inspector, GuardDuty plans, CMK, Backup Vault Lock, VPC endpoints, …)
+that Generate emits (`compliance.tf`) and Estimate prices. Skip the sub-flow entirely for
+`[]`/`["unknown"]` — no regime, no extra controls.
+
 ### Q-A1d — Multi-cloud portability
 
 **Disposition:** PROPOSED when compute resources are present; N/A otherwise.
@@ -128,6 +152,7 @@ absent from the report, which is worth stating rather than leaving the reader to
   "migration_window":  { "disposition": "PROPOSED", "value": null,       "default": null }
 },
 "design_constraints": {
+  "vertical":          { "disposition": "ESSENTIAL", "value": null, "default": "general" },
   "compliance":        { "disposition": "ESSENTIAL", "value": null, "default": null },
   "cost_optimization": { "disposition": "PROPOSED", "value": null, "default": "balanced" }
 },
@@ -150,6 +175,7 @@ in the ordinary case, exactly as before this restructure.
 | --------------------- | ------------------------------------------------------------------------------------------------ |
 | `target_region`       | Design's region selection; every downstream cost figure                                          |
 | `user_geography`      | Design's CDN / Route 53 strategy (`networking.md` §2.3), and Q-D1's Catastrophic → Aurora Global |
+| `vertical`            | CQ0 pre-highlights a Q-A1c regime (never auto-confirms); when ≠ `general`, drives compliance-core Part 2b (biases skipped CQ1–CQ4) and Part 3b (vertical framework → control matrix) that Generate emits / Estimate prices |
 | `compliance`          | Estimate complexity + hard-trigger 1; Design catalog/region gate; Generate hardening posture     |
 | `cost_optimization`   | The measured right-sizing engine (`rightsizing-thresholds.json`): `step_cap` + headroom          |
 | `azure_monthly_spend` | Estimate's migrate-vs-stay comparison                                                            |

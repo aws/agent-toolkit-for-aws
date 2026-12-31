@@ -83,6 +83,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "terraform/baseline.tf has the Compliance-Conditional section (aws_config_* recorder/delivery/status, aws_securityhub_account, FSBP standards subscription) exactly when the normalized preferences compliance array contains soc2, pci, hipaa, or fedramp; a PCI DSS standards subscription exists only when it contains pci; no NIST 800-53 standards subscription exists regardless of compliance values"
     _on_failure: _halt_and_inform
+  - _assert: "terraform/compliance.tf exists exactly when the normalized preferences compliance array contains soc2, pci, hipaa, or fedramp (the deep-posture regimes; a none/unknown/empty or gdpr/ccpa-only estate emits no such file). When present it declares the regime's deeper posture above the baseline per compliance-core Part 4 — for example aws_config_conformance_pack plus the controls CQ1–CQ4 trigger (aws_macie2_account, aws_inspector2_enabler, aws_guardduty_detector_feature, Backup Vault Lock, aws_vpc_endpoint interface endpoints, a Security Hub CIS standards subscription) — and never re-declares a baseline.tf resource (the Config recorder, the GuardDuty detector, or the Security Hub account); CloudHSM, Network Firewall, and Shield Advanced appear only commented out. This gate is READ-ONLY: do not run a generator, edit .tf, or edit the verdict here"
+    _on_failure: _halt_and_inform
   - _assert: "terraform/variables.tf declares operations_email, billing_email, and security_email with no defaults and placeholder-rejecting validation blocks, and terraform/terraform.tfvars.example lists all three with TODO placeholders"
     _on_failure: _halt_and_inform
   - _validate_json: [validation-report.json]

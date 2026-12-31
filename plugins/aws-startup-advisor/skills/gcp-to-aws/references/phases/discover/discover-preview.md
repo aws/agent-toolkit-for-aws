@@ -80,7 +80,7 @@ for spend, AI-only Q7 for usage volume).
 
 For each model in `models[]` of `ai-workload-profile.json`, map to the closest Bedrock
 equivalent using the table below, then look up both source and Bedrock per-token prices
-from `references/shared/pricing-cache.md` (Source Provider Pricing) and `references/vendored/ai/bedrock-pricing-cache.md` (Bedrock Models).
+from `references/shared/pricing-cache-source-provider.md` (Source Provider Pricing) and `references/vendored/ai/bedrock-pricing-cache.md` (Bedrock Models).
 
 **Source model → Bedrock equivalent mapping:**
 
@@ -107,8 +107,8 @@ Terra, Luna, and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 for Terra a
 GPT-5.4). GPT-5.6, GPT-5.5 and GPT-5.4 additionally reach most commercial regions via `bedrock-runtime` CRIS ids
 (`us.` / `global.`; GPT-5.5 / GPT-5.4 per their model cards read 2026-11-06).
 
-For the GPT-6 rows, mantle is us-east-1 only, except GPT-6 Astra which is also available in us-west-2. All five
-GPT-6 models additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
+For the GPT-6 rows, mantle is us-east-1 only, except GPT-6 Astra which is also available in us-west-2. All GPT-6
+rows above additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
 prefixes).
 
 At Discover time the target region may not be known — record the same-model mapping and let Design apply
@@ -234,7 +234,7 @@ Write `$MIGRATION_DIR/migration-preview.json`:
   "cost_preview": {
     "monthly_estimate": null,
     "monthly_estimate_note": "Monthly estimate available after Clarify (usage volume collected in Q3, Q7)",
-    "disclaimer": "Per-token prices from pricing-cache.md; full cost analysis in Estimate phase"
+    "disclaimer": "Per-token prices from pricing-cache-source-provider.md; full cost analysis in Estimate phase"
   },
   "duration_hint": "standard path — multi-model migration with per-model evaluation; confirm after Clarify",
   "ai_detected": true,

@@ -53,6 +53,14 @@ Loaded conditionally when the task involves MediaConnect. The cross-service rule
 - Billing starts when flow status is ACTIVE, regardless of whether outputs are consuming.
 - `start-flow` / `stop-flow` are async. Agents MUST poll `Flow.Status` until ACTIVE or STANDBY.
 
+### Flows on entitlements
+
+- A flow sourced from an entitlement that MediaLive creates for a multiplex MUST be in the same AZ as that entitlement's source. MediaConnect rejects other AZs.
+- Only one flow can use an entitlement as its source at a time. A second flow on the same entitlement fails to start. Grant one entitlement per downstream flow.
+- To deliver to another account, build a flow in the owning account and grant an entitlement on that flow to the other account (`grant-flow-entitlements`). A flow in the other account on that re-granted entitlement is not limited to the owner flow's AZ, but a cross-AZ hop adds data transfer cost.
+- AZ names map to different physical AZs in different accounts. Compare AZ IDs (for example `use1-az1`), not AZ names, when you plan cross-account placement.
+- A flow whose source entitlement was deleted stays in STANDBY with no error message. It fails only when it starts, with an error that the entitlement is no longer active.
+
 ---
 
 ## MediaConnect Router

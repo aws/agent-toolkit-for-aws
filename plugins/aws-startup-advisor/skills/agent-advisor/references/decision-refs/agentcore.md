@@ -45,18 +45,31 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
   ([Region expansion announcement](https://aws.amazon.com/about-aws/whats-new/2026/10/aws-agent-registry-four-regions/)).
   Verify Registry availability in its intended Region before recommending it; Runtime
   availability does not establish Registry availability. See `freshness.md`.
+- AgentCore Policy third-party guardrail providers (2026-12 snapshot): Check Point Lakera Guard,
+  Netskope AI Guardrails, Rubrik Agent Cloud, SentinelOne Prompt Security, Zscaler AI Guard;
+  CrowdStrike announced as coming soon. Available in AgentCore Policy Regions except AWS GovCloud
+  ([AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-policy-3-p-guardrails/)).
+  Verify the provider and the intended Region before recommending one.
 - FedRAMP: authorization in progress (WIP) — verify current status; NOT a hard block
 
 ## Deployment models
 
 - **Harness** — no-code, config-driven; single agent, greenfield, OpenAI Assistants migration.
 - **Framework on Runtime** — Strands / LangGraph / CrewAI / custom; multi-agent, complex orchestration.
+  - **Strands Box (preview, opt-in)** — for action-level controls inside the session microVM, create the agent project from the AgentCore CLI's Strands Box template so it runs in Strands Box, an open source agent sandbox.
+    Strands Box is in preview; features and commands can change before general availability, so label it preview in any recommendation.
+    Box checks each command, HTTP request, and MCP tool call against a Dogwood policy (an open source policy language for agents), taking earlier actions into account.
+    File access is limited by the Box profile's filesystem lists, and Box does not restrict what the agent does inside attached storage.
+    Allowed requests leave through AgentCore Gateway, which adds AgentCore Identity credentials so the agent never holds them, and Box logs every allow and deny decision to CloudWatch Logs.
+    Box projects run on Runtime platform version V2: verify that the intended Region supports V2 before recommending Box. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/), [developer guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-box.html)
 
 ## Six dimensions
 
 - Identity: built-in (free), OAuth via enhanced Identity
 - Observability: auto OTEL traces
 - Guardrails: Bedrock Guardrails + Policy (Cedar) for high-risk actions
+  AgentCore Policy can also use detection results from a supported third-party provider to allow or deny selected actions.
+  Teams bring their provider license and credentials. Supported providers and Regions are under Hard limits.
 - Scaling: 5,000 concurrent sessions, 25 TPS launch (adjustable)
 - Tool/Gateway: Gateway for external APIs / MCP; per-user/per-target **rate limits**
   (request RPS/RPM on all targets, token TPM on inference targets, connection CPS)
@@ -74,6 +87,10 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
   their execution. The former AgentCore Registry now uses the dedicated `agent-registry`
   namespace ([migration guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-faq.html)).
   Access it via console, CLI, SDK, or MCP; it integrates with AgentCore, Amazon Quick, and Kiro IDE.
+
+For cross-account cost and usage estimates for AgentCore Runtime agents, use the fleet view in AWS Agent Registry.
+For the estimated cost of an individual session, trace, or span, use AgentCore Observability.
+Cost preview Regions (2026-12-01 announcement snapshot, both views): `us-east-1`, `us-east-2`, `us-west-2`. Verify per `freshness.md` (AgentCore cost preview availability). [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-agent-fleet-cost-visibility/)
 
 ## Tradeoffs
 

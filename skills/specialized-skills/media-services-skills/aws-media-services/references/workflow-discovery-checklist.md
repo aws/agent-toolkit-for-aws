@@ -1,7 +1,7 @@
 # Workflow Discovery Checklist
 
 Before creating ANY resources for a new workflow, gather the following from the
-user. Do not proceed until all required items are answered. Ask in this order —
+user. Do not proceed until all required items are answered. An item the user already answered in the request counts as answered. When the user gives the values and says to proceed or not to ask, do not ask again and do not ask for confirmation. Ask in this order —
 later questions depend on earlier answers.
 
 ## 1. Workflow mode (ask first)

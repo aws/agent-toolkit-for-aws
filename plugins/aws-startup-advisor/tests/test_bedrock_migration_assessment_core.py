@@ -331,6 +331,50 @@ def test_run_fixture_uses_only_catalog_keys_with_matching_question_ids() -> None
                 assert row["source"].startswith("migration-preview.json:measured_usage" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
 
 
+# --------------------------------------------------------------------------- AQ1 — EU AI Act regime (B1)
+
+def _aq1_section() -> str:
+    text = BMA_CLARIFY.read_text(encoding="utf-8")
+    start = text.index("## AQ1 — ")
+    return text[start:text.index("\n## ", start + 1)]
+
+
+def test_aq1_is_off_the_numbered_question_set_but_present() -> None:
+    # Named AQ1, not Q#, so it never enters QUESTION_ORDER or the numbered question-order check.
+    assert "AQ1" not in BMA_QUESTIONS
+    assert "## AQ1 — EU AI Act applicability and risk tier" in BMA_CLARIFY.read_text(encoding="utf-8")
+
+
+def test_aq1_offers_the_four_tiers_and_is_always_asked() -> None:
+    section = _aq1_section()
+    for tier in ("High-risk", "Limited-risk", "Minimal-risk", "Not sure / N/A"):
+        assert tier in section, tier
+    always = re.search(r"^\s*- Always: (.+)$", BMA_CLARIFY.read_text(encoding="utf-8"), flags=re.M).group(1)
+    assert "AQ1" in always  # the Step 1.5 fast path always asks it
+    table = BMA_CLARIFY.read_text(encoding="utf-8")
+    step3 = table[table.index("## Step 3"):table.index("## Step 4")]
+    assert re.search(r"^\| `ai_regime`\s*\| `design_constraints\.ai_regime`\s*\| From AQ1", step3, flags=re.M)
+
+
+def test_aq1_never_auto_confirms_and_suggests_high_risk_only_from_existing_signals() -> None:
+    section = _aq1_section()
+    assert "Never auto-confirm" in section
+    assert "Suggest, never assume, high-risk" in section
+    # the only signals allowed to raise the tier are ones already in the run
+    for signal in ("gdpr", "fedramp", "eu-", "data classification"):
+        assert signal in section, signal
+    assert "there is no `vertical` field" in section  # never inferred from an unstated industry
+    # skip/default is out of scope with a caveat, never high-risk
+    assert '{ "eu_ai_act_tier": "none", "applies": false }' in section
+    assert "EU AI Act applicability was not confirmed by the user" in section
+
+
+def test_ai_regime_is_catalogued_from_aq1_as_a_wrapper_object() -> None:
+    assert _catalog()["ai_regime"] == ("design_constraints", "AQ1")
+    schema = BMA_PREFERENCES_SCHEMA.read_text(encoding="utf-8")
+    assert "`ai_regime`" in schema and "eu_ai_act_tier" in schema and "applies" in schema
+
+
 # --------------------------------------------------------------------------- gateway rows pair each model with its observed family
 
 def _two_family_profile(gateway_families: list[dict]) -> dict:

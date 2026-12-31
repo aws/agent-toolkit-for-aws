@@ -424,3 +424,34 @@ def test_every_mapped_helper_api_is_accepted():
     for api in sorted(set(API_PATH_TO_HELPER_API.values())):
         model = "us.openai.gpt-5.5" if api in {"chat_completions", "responses"} else "us.anthropic.claude-sonnet-5"
         assert _helper(f"{model}={api}"), api
+
+
+def test_bedrock_security_posture_reaches_every_runtime_in_poc_md():
+    """The posture lives in poc.md Step 2.6 so it reaches every model-bearing POC INCLUDING the
+    AgentCore branches (which never load poc-shapes.md). The Part 4 enforcement is path-scoped:
+    an IAM pin on native converse/invoke, ApplyGuardrail in code on the other paths — not a
+    blanket GuardrailIdentifier pin."""
+    text = _norm(POC_MD)
+    assert "Step 2.6" in text
+    assert "references/vendored/ai/ai-security-core.md" in text
+    assert "bedrock:GuardrailIdentifier" in text
+    assert "ApplyGuardrail" in text  # the compat-path enforcement
+    assert "unconditioned" in text
+    assert "fails closed" in text
+    assert "AgentCore" in text
+    assert "Never emit a guardrail ARN the user has not created" in text
+
+
+def test_poc_shapes_ties_unconditioned_iam_to_the_posture_step():
+    """poc-shapes.md must flag that the IAM it emits is unconditioned and defer the posture to
+    poc.md Step 2.6, so the GuardrailIdentifier pin is never claimed as a blanket POC default."""
+    text = _norm(SHAPES_MD)
+    assert "unconditioned" in text
+    assert "Step 2.6" in text
+    assert "references/vendored/ai/ai-security-core.md" in text
+
+
+def test_ai_security_core_is_vendored_byte_identical():
+    vendored = VENDORED_AI / "ai-security-core.md"
+    assert vendored.is_file(), vendored
+    assert vendored.read_bytes() == (SHARED_AI / "ai-security-core.md").read_bytes()

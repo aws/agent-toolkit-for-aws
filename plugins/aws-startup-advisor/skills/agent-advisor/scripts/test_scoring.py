@@ -739,6 +739,7 @@ _POOL_LIFECYCLE_KEYS = {
     "anthropic_claude_haiku_4_5": "claude-haiku-4-5",
     "anthropic_claude_haiku_5_5": "claude-haiku-5-5",
     "anthropic_claude_sonnet_5_5": "claude-sonnet-5-5",
+    "openai_gpt_6_3_astra": "gpt-6.3-astra",
 }
 
 

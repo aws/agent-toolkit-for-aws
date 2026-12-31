@@ -90,7 +90,7 @@ clarification, and only for requirements not established by code or prior answer
 | "Should AWS screen prompts and answers for harmful or off-limits content?" (Yes / No / Not sure) | Yes: add `guardrails` to `governance[]` |
 | "Do you need a record of every prompt and answer kept in your AWS account?" (Yes / No / Not sure) | Yes: add `invocation_logging` to `governance[]` |
 | "Do you expect to switch between models from different vendors without changing your code?" (Yes / No / Not sure) | Yes: `multi_model_converse: true` |
-| "Where may your data be processed? Anywhere in the world / Only within one area (United States, Canada, Europe, Japan or Australia) / Only in the single AWS Region you chose / Not sure" | `data_residency`: `global_allowed`, `geo_required` with `cris_geography` (`us`, `ca`, `eu`, `jp`, `au`), `in_region_required`, or `unknown` |
+| "Where may your data be processed? Anywhere in the world / Only within one area (United States, Canada, Europe, Japan, Australia or India) / Only in the single AWS Region you chose / Not sure" | `data_residency`: `global_allowed`, `geo_required` with `cris_geography` (`us`, `ca`, `eu`, `jp`, `au`, `in`), `in_region_required`, or `unknown` |
 | "Roughly how long is the longest input you send in one request, and the longest answer you expect back?" Take the answer length from a limit set in code (`max_tokens`, `max_output_tokens`) when there is one, and ask only for what is still missing. | `min_context_tokens` and `expected_output_tokens`, each only when the code or the user gives a number; otherwise leave it absent |
 
 For "No" or "Not sure" on a Yes/No row, record nothing for that row.
@@ -448,7 +448,7 @@ invoking the original ARN; a passed probe alone never establishes residency. An 
 required geography before any candidate is accepted, including models without a profile matrix;
 an invalid pin blocks with `inference_profile_unresolved` rather than passing through. The caller needs `bedrock:GetInferenceProfile` for these metadata
 reads; a failed or inconclusive check prevents inference and does not establish access.
-For London in-region profiles, `verification.allowed_in_region_model_arns` carries the
+For runtime in-region profiles (London, Seoul and the other Regions in the model's `runtime_in_region_regions`), `verification.allowed_in_region_model_arns` carries the
 exact permitted foundation-model destination. An ACTIVE application profile with only that
 destination is also valid; a different model, region or additional destination is not accepted
 by this rule. Cross-region application profiles still need the reference-profile comparison.

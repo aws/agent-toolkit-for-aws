@@ -94,8 +94,10 @@ aws ecs describe-tasks --cluster <cluster-arn> --tasks <task-arn> \
 # EKS clusters
 aws eks list-clusters --region <region>
 
-# EKS can mix compute types. Fargate workloads lack Runtime Monitoring support;
-# empty profiles do not prove EC2. Nodegroups/computeConfig do not exhaust self-managed nodes.
+# EKS can mix compute types. Verify current GuardDuty Runtime Monitoring support
+# for each EKS compute type from current documentation; do not infer that the ECS
+# Fargate path applies to EKS Fargate. Empty profiles do not prove EC2.
+# Nodegroups/computeConfig do not exhaust self-managed nodes.
 aws eks list-fargate-profiles --cluster-name <cluster> --region <region>
 aws eks list-nodegroups --cluster-name <cluster> --region <region>
 

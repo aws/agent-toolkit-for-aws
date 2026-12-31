@@ -13,7 +13,7 @@ Use the `service_reference_query` tool when available. If unavailable, use `curl
 ### Pattern 1: Authorized actions for an operation (most common)
 
 ```json
-{ "service": "s3", "operation": "CopyObject" }
+{"service": "s3", "operation": "CopyObject"}
 ```
 
 Returns the actions needed to authorize the operation, including cross-service actions.
@@ -21,7 +21,7 @@ Returns the actions needed to authorize the operation, including cross-service a
 ### Pattern 2: Verify an action name exists
 
 ```json
-{ "service": "s3", "action": "GetObject" }
+{"service": "s3", "action": "GetObject"}
 ```
 
 Use when building conditions or when an operation has no `Operations` entry.
@@ -29,13 +29,13 @@ Use when building conditions or when an operation has no `Operations` entry.
 ### Pattern 3: Look up a resource ARN format
 
 ```json
-{ "service": "s3", "resource": "bucket" }
+{"service": "s3", "resource": "bucket"}
 ```
 
 ### Pattern 4: Check a condition key's type
 
 ```json
-{ "service": "s3", "condition_key": "aws:TagKeys" }
+{"service": "s3", "condition_key": "aws:TagKeys"}
 ```
 
 Essential before using `ForAnyValue`/`ForAllValues` — these operators MUST only be used with array-typed keys (`ArrayOfString`, `ArrayOfARN`, etc.).
@@ -43,7 +43,7 @@ Essential before using `ForAnyValue`/`ForAllValues` — these operators MUST onl
 ### Pattern 5: List all operations or actions for a service
 
 ```json
-{ "service": "dynamodb", "list": "operations" }
+{"service": "dynamodb", "list": "operations"}
 ```
 
 If the operation name is not found, the tool returns the list of available operations.

@@ -88,6 +88,12 @@
         "references/vendored/workshop/workshop-invariants.md"
       ]
     },
+    "estimate: compliance posture": {
+      "orchestrator": "references/phases/estimate/estimate-infra.md",
+      "files": [
+        "references/phases/estimate/estimate-infra-compliance.md"
+      ]
+    },
     "feedback (always-on)": {
       "orchestrator": "references/phases/feedback/feedback.md",
       "files": [
@@ -114,6 +120,24 @@
       "orchestrator": "references/phases/generate/generate.md",
       "files": [
         "references/phases/generate/generate-startup-programs.md"
+      ]
+    },
+    "generate: data migration script": {
+      "orchestrator": "references/phases/generate/generate-artifacts-scripts.md",
+      "files": [
+        "references/phases/generate/generate-artifacts-scripts-data.md"
+      ]
+    },
+    "generate: container migration script": {
+      "orchestrator": "references/phases/generate/generate-artifacts-scripts.md",
+      "files": [
+        "references/phases/generate/generate-artifacts-scripts-containers.md"
+      ]
+    },
+    "generate: secrets migration script": {
+      "orchestrator": "references/phases/generate/generate-artifacts-scripts.md",
+      "files": [
+        "references/phases/generate/generate-artifacts-scripts-secrets.md"
       ]
     },
     "workshop (always-on)": {

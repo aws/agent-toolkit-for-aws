@@ -22,15 +22,16 @@ the user to choose when the match is ambiguous.
 
 ### Step 0: Resolve documented bare-ID routes before profile lookup
 
-**London Opus 5.5 runtime in-region.** When `plan_model_id` is exactly
-`anthropic.claude-opus-5-5` and `region` is exactly `eu-west-2`, validate the
-foundation-model catalog instead of looking for that bare ID in an inference-profile list.
+**Opus 5.5 runtime in-region.** When `plan_model_id` is exactly
+`anthropic.claude-opus-5-5` and `region` is exactly `eu-west-2` or `ap-northeast-2`, validate the
+foundation-model catalog of that `region` instead of looking for that bare ID in an inference-profile list.
 The [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html)
-documents this in-region runtime route (verified 2026-10-03).
+documents this in-region runtime route in both Regions (London verified 2026-10-03, Seoul 2026-12-29);
+the shared model catalog's `runtime_in_region_regions` for Opus 5.5 is the authoritative list.
 
 ```bash
 aws bedrock list-foundation-models \
-  --region eu-west-2 \
+  --region <region> \
   <add --profile <profile> when your context has an `AWS profile` line> \
   --query "modelSummaries[?modelId=='anthropic.claude-opus-5-5' && modelLifecycle.status=='ACTIVE'].modelId" \
   --output json
@@ -41,7 +42,7 @@ aws bedrock list-foundation-models \
 - An empty result, malformed result or CLI/permission failure returns `blocked` with
   `reason: model_unresolvable` and the exact error/region in `detail`. Do not substitute
   an EU or Global profile for an in-region target.
-- This exception applies only to the exact model and region above. Explicit profile IDs
+- This exception applies only to the exact model and the two regions above. Explicit profile IDs
   continue through Steps 1–5. Bare Opus 5.5 IDs in other regions are not runtime in-region
   targets and must not be admitted by this exception.
 
@@ -97,11 +98,11 @@ otherwise be unreachable from free text; it is not a replacement for Step 1's in
 other provider/model.
 
 **Case B — GPT-5.6, GPT-6, and GPT-5.5 / GPT-5.4 on `bedrock-runtime` (`openai.gpt-5.6-sol` / `-terra` / `-luna`,
-`openai.gpt-6-astra` / `-sol` / `-luna`, `openai.gpt-6.1-sol` / `-terra`, `openai.gpt-5.5` / `openai.gpt-5.4` with a
+`openai.gpt-6-astra` / `-sol` / `-luna`, `openai.gpt-6.1-sol` / `-terra`, `openai.gpt-6.3-astra`, `openai.gpt-5.5` / `openai.gpt-5.4` with a
 runtime plan, or already `us.` / `in.` / `us-gov.` / `global.` prefixed): BOTH paths exist.** The bare id is the mantle form;
 `bedrock-runtime` serves these models through CRIS inference profiles (`us.openai.gpt-5.6-*` / `us.openai.gpt-6-*` /
-`us.openai.gpt-5.5` / `us.openai.gpt-5.4`; for GPT-5.6 Terra and Luna only, `in.` in India Regions and `us-gov.` in
-GovCloud; `global.openai.gpt-5.6-*` /
+`us.openai.gpt-5.5` / `us.openai.gpt-5.4`; for GPT-5.6 Terra and Luna only, `in.` in India Regions; `us-gov.` in
+GovCloud for GPT-5.6 Terra, GPT-5.6 Luna and GPT-5.4; `global.openai.gpt-5.6-*` /
 `global.openai.gpt-6-*` / `global.openai.gpt-5.5` / `global.openai.gpt-5.4`), which `list-inference-profiles` DOES
 return. Route on the plan's intent:
 
@@ -111,8 +112,8 @@ return. Route on the plan's intent:
   continue to Step 1; the normal inference-profile resolution below applies to these ids like any other CRIS
   profile. Note the runtime base URL for these models is `bedrock-runtime.{region}.amazonaws.com/openai/v1`.
 
-The five bare GPT-6 IDs (`openai.gpt-6-astra`, `openai.gpt-6-sol`, `openai.gpt-6-luna`, `openai.gpt-6.1-sol`,
-`openai.gpt-6.1-terra`)
+The six bare GPT-6 IDs (`openai.gpt-6-astra`, `openai.gpt-6-sol`, `openai.gpt-6-luna`, `openai.gpt-6.1-sol`,
+`openai.gpt-6.1-terra`, `openai.gpt-6.3-astra`)
 follow Case A's catalog-lookup procedure when the plan targets the bare/mantle endpoint; when the plan targets
 `bedrock-runtime` (`migration_path: runtime_openai_cris` or an already-CRIS-prefixed id), they follow this Case's
 inference-profile procedure instead — same routing rule as GPT-5.6, just a different id family.
@@ -263,13 +264,13 @@ stops on abort.
   (on-demand foundation model) and return immediately.
 - Steps 1–5 assume the target is a `bedrock-runtime` model reachable through an
   inference profile, or, in Step 2.5, an on-demand foundation model. Bare mantle ids (any proprietary GPT model — GPT-5.5/5.4, GPT-5.6, GPT-6 — when the plan
-  targets the mantle endpoint), and London in-region Opus 5.5, are handled entirely in Step 0; GPT-5.6/GPT-6 and
+  targets the mantle endpoint), and in-region Opus 5.5 (eu-west-2, ap-northeast-2), are handled entirely in Step 0; GPT-5.6/GPT-6 and
   GPT-5.5/5.4 CRIS ids flow through Steps 1–5 like any other inference profile. See
   `skills/bedrock-migration-assessment/references/vendored/ai/openai-on-bedrock.md` for the authoritative
   family split.
 - A `runtime_messages` plan (Anthropic SDK on the `bedrock-runtime` `/anthropic` endpoint)
   resolves exactly like Converse: a supported `us.`/`eu.`/`global.` inference profile through
-  Steps 1–5, with a bare id only for the documented eu-west-2 Opus 5.5 route (Step 0).
+  Steps 1–5, with a bare id only for the documented eu-west-2 and ap-northeast-2 Opus 5.5 routes (Step 0).
   `mantle_messages` uses the bare `anthropic.claude-*` id (Step 0, mantle endpoint).
 - Output of this skill should replace the plan's `target_model_id` in the
   caller's context — downstream phases (evaluator, rewriter) receive the

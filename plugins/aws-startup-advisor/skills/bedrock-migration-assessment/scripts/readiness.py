@@ -30,7 +30,7 @@ STATUS_SCHEMA = HERE.parent / "references" / "vendored" / "state" / "phase-statu
 PHASES = (("discover", ("ai-workload-profile.json",)), ("clarify", ("preferences.json",)),
           ("design", ("aws-design-ai.json",)), ("estimate", ("estimation-ai.json",)), ("generate", ("generation-ai.json",)))
 THROUGH = tuple(name for name, _ in PHASES)
-HOST_FIELDS = ("target_region", "compliance")
+HOST_FIELDS = ("target_region", "compliance", "data_classification")
 HOST_STARTUP_FIELDS = ("startup_program_status",)  # a host that asked about credits passes its answer (clarify-ai-only.md § Combined mode)
 HOST_STOPS = ("clarify", "design", "estimate", "generate")
 

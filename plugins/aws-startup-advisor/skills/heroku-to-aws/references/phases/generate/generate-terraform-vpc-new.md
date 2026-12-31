@@ -135,3 +135,14 @@ resource "aws_vpc_endpoint" "s3" {
   }
 }
 ```
+
+### Compliance-conditional: VPC flow logs
+
+When `preferences.global.compliance` contains `pci`, `hipaa`, or `fedramp`, this new VPC must
+also emit VPC flow logs — Step 0's authoring posture requires them, and the policy gate's
+`compliance_vpc_flow_logs` rule fires on any managed `aws_vpc` with no `aws_flow_log` anywhere.
+Alongside `aws_vpc.main`, emit an `aws_flow_log.main` (`vpc_id = aws_vpc.main.id`,
+`traffic_type = "ALL"`, `# VPC Flow Logs: ~$0.50/GB ingested`) delivering to an
+`aws_cloudwatch_log_group.vpc_flow`, plus the companion `aws_iam_role` trusted by
+`vpc-flow-logs.amazonaws.com` (allowing `logs:CreateLogStream`/`logs:PutLogEvents` on that group).
+With no gating regime declared, emit none of this — the bare VPC above is unchanged.

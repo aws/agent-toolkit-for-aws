@@ -2,6 +2,8 @@
 
 heroku-to-aws does not clarify, design, price, or generate AI workloads itself. When Discover wrote `ai-workload-profile.json`, the bedrock-migration-assessment skill runs those phases in combined mode for every provider the profile names (OpenAI, Anthropic, Google Gemini or Vertex AI, and OpenRouter or another gateway), and `bma-handoff.py` checks its run and copies its artifacts into `$MIGRATION_DIR`. This file says when each heroku-to-aws phase calls the handoff. Run every step in the main window: it runs scripts and relays the assessment's questions.
 
+The **Bedrock security posture** (Guardrails, model-invocation logging + KMS, `bedrock-runtime` VPC endpoints, least-privilege IAM with the `bedrock:GuardrailIdentifier` pin, data-retention/ZDR, and the EU-AI-Act / NIST-ISO crosswalk) is owned and emitted by bedrock-migration-assessment's Design and Generate from the canonical `ai/ai-security-core.md` it vendors; heroku-to-aws applies none of it on its own path and vendors no copy. The guardrail rows and the `ai-migration/` setup steps in this skill's report are the artifacts that handoff copies from the assessment, not posture this skill designs.
+
 ## Paths
 
 - `<HEROKU_BASE>` is this skill's own directory, the one that holds the heroku-to-aws `SKILL.md`.

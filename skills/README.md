@@ -37,7 +37,7 @@ observability, and cost management.
 
 Core skills cover:
 
-- AWS SDK usage patterns (Python, JavaScript, Swift)
+- AWS SDK usage patterns (Java v2, Python, JavaScript v3, Swift)
 - Infrastructure as code (CDK, CloudFormation)
 - Compute (serverless, containers)
 - Security and identity (IAM)

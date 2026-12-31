@@ -26,6 +26,7 @@ On `bedrock-runtime`, one output token consumes:
 - **10** for Claude Opus 5.5, Claude Sonnet 5, Claude Opus 5, Claude Fable 5.1, Claude Fable 5.2, and for GPT-5.6 Sol, GPT-5.6 Terra, and GPT-5.6 Luna
 - **10** for GPT-6 Astra. This is runtime-specific; do not apply it to mantle or infer Astra mantle quotas from GPT-5.6. Source: [Astra model card, verified 2026-09-16](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html)
 - **10** for GPT-6.1 Terra on runtime. Mantle has separate input/output quotas. Source: [Terra model card, verified 2026-11-03](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html)
+- **10** for GPT-6.3 Astra on runtime. Mantle has separate input/output quotas. Source: [GPT-6.3 Astra model card, verified 2026-12-18](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html)
 - **2.5** for Claude Mythos 5, Claude Mythos 5.1, and Claude Mythos 5.2
 - **5** for Claude Fable 5 and for other Anthropic Claude models at version 4.7 and below. A Claude model newer than 4.8 that is not listed here has no published rate: read its model card and do not assume one
 - **1** for every other model unless its model card says otherwise. Nova, Llama, DeepSeek, and Mistral are 1×

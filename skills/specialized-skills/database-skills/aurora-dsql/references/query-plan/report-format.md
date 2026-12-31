@@ -188,6 +188,7 @@ Recommend testing alternative strategies manually:
 \`\`\`sql
 SET enable_hashjoin = off;
 SET enable_nestloop = off;
+SET dsql.enable_batched_nestloop = off;
 SET enable_mergejoin = on;
 EXPLAIN ANALYZE VERBOSE {original_sql};
 \`\`\`

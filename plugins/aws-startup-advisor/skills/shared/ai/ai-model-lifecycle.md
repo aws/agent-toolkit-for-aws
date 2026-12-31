@@ -13,7 +13,11 @@
 
 <!-- freshness-contract: enforced by plugins/aws-startup-advisor/tools/model-staleness.py -->
 
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-18
+
+2026-12-18 update: added the **GPT-6.3 Astra** section and its Capability Constraints row from its model card. Nothing else was re-read; the Legacy/EOL table, the other Capability Constraints rows and the data-retention section keep their earlier verification dates.
+
+2026-12-15 refresh: added the **Data-retention eligibility (`allowed_modes`)** section — the per-model zero-data-retention classification the Design retention filter reads — verified against `abuse-detection.html` and `data-retention.html` (AWS Knowledge MCP server, 2026-12-15). The `restricted` Status-key meaning was split: the Covered-Model retention requirement now lives in that section (structured `allowed_modes`), and `restricted` denotes a gated preview. No lifecycle or capability fact changed; the Legacy/EOL table and Capability Constraints were not re-read and keep their 2026-12-07 / 2026-10-26 verification dates.
 
 2026-12-07 refresh: the Legacy/EOL table was re-verified against the legacy lifecycle page, and the lifecycle line of every model card cited in this file was re-read (AWS Knowledge MCP server, 2026-12-07) — Jamba 1.5 Large / Mini (EOL 2026-11-26) and Marengo Embed v2.7 (EOL 2026-11-30) moved to Removed, Llama 3 8B / 70B, Llama 3.1 8B / 70B, Devstral 2 123B and Voxtral Mini 3B / Small 24B added as Legacy (EOL 2027-03-30) because the pricing cache prices them, Days to EOL recomputed for every row as of 2026-12-07, and a GPT-6.1 Sol section added because that model follows OpenAI's deprecation terms instead of a Bedrock `EOL no sooner than` date. Every model in the Capability Constraints table still reads Active on its card; that table's capability cells and the Gemini source-model section were not re-read and keep their own verification dates.
 
@@ -100,6 +104,15 @@ available models, unless safety or compliance concerns require a faster timeline
 minimum-availability date. Do not state or infer an `EOL no sooner than` date for GPT-6.1 Sol.
 See `openai-on-bedrock.md` for access paths, regions, and pricing.
 
+## GPT-6.3 Astra — Active (verified December 18, 2026)
+
+The [GPT-6.3 Astra model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html)
+lists launch **December 11, 2026**, lifecycle **Active**, and Model EOL date N/A. Its EOL is
+**no sooner than December 11, 2027**, with a Legacy period of at least six months. The card
+names it the successor to GPT-6.2 Astra, which this repository does not catalog. The model-selection catalogs list it as
+`reference_only`, so automatic selection still targets GPT-6 Astra. See `bedrock-pricing-cache.md`
+for its rates.
+
 ## Capability Constraints (verified October 26, 2026)
 
 Per-model facts read from each Bedrock model card on 2026-10-26 (Model Details, Input/Output Modalities, and the `bedrock-runtime` Features table). `yes` / `no` reflect what the card states; `_unverified_` means the card does not state it (same convention as the `_unverified_` batch cells in `bedrock-pricing-cache.md`). Values are facts only — they say nothing about which model a skill should pick; that is decided by the consuming skill's Clarify answers and design rules.
@@ -116,10 +129,11 @@ Per-model facts read from each Bedrock model card on 2026-10-26 (Model Details, 
 | Nova Micro        | `amazon.nova-micro-v1:0`                   | Active (launched 2024-12-05) ⁷                                                | 128K           | 10K        | yes ⁸                                     | no          | no           | no          | no                 | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html), verified 2026-10-26             |
 | GPT-6 Luna        | `openai.gpt-6-luna` ⁴                      | Active (launched 2026-09-22; EOL no sooner than 2027-09-22)                   | 1.05M ⁹        | 128K       | _unverified_ ⁵                            | yes         | no           | no          | yes                | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html), verified 2026-10-26             |
 | GPT-6.1 Terra     | `openai.gpt-6.1-terra` ¹⁰                  | Active (launched 2026-10-26; EOL no sooner than 2027-10-26)                   | 1.05M ⁹        | 128K       | _unverified_ ⁵                            | yes         | no           | no          | yes ¹⁰             | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html), verified 2026-11-02          |
+| GPT-6.3 Astra     | `openai.gpt-6.3-astra` ¹¹                  | Active (launched 2026-12-11; EOL no sooner than 2027-12-11)                   | 1.05M ⁹        | 130K       | _unverified_ ⁵                            | yes         | no           | no          | yes ¹¹             | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html), verified 2026-12-18          |
 
 Table notes (all from the cited cards unless stated):
 
-1. Sonnet 5.5 inference profiles on `bedrock-runtime`: Geo `us.` / `eu.` / `au.`, Global `global.`; the bare ID is also the `bedrock-mantle` ID.
+1. Sonnet 5.5 inference profiles on `bedrock-runtime`: Geo `us.` / `ca.` / `eu.` / `au.` / `jp.`, Global `global.`; the bare ID is the in-Region runtime ID in `eu-west-2` only and also the `bedrock-mantle` ID (re-read 2026-12-29).
 2. Sonnet 5 inference profiles: Geo `us.` / `eu.` / `au.` / `in.`, Global `global.`.
 3. Haiku 4.5 on `bedrock-runtime` requires a Geo (`us.` / `eu.` / `au.` / `jp.` / `in.`) or Global (`global.`) inference-profile prefix on this dated ID — the card states the bare ID is not supported for on-demand throughput there; `bedrock-mantle` uses `anthropic.claude-haiku-4-5`.
 4. GPT-6 Luna on `bedrock-runtime` requires `us.openai.gpt-6-luna` or `global.openai.gpt-6-luna`; the bare ID is the `bedrock-mantle` ID. Converse accepts `text` and `image` user content blocks only (no `document`).
@@ -130,6 +144,26 @@ Table notes (all from the cited cards unless stated):
 9. 1,050,000-token window; the card prices requests above 272K input tokens at long-context rates (see `bedrock-pricing-cache.md`).
 
 10. GPT-6.1 Terra uses the bare ID on Mantle (us-east-1 only), or `us.openai.gpt-6.1-terra` / `global.openai.gpt-6.1-terra` on runtime. Guardrails and application inference profiles are Converse-only. Converse accepts text/image user content, not documents or images in tool results; documents require Responses `input_file`. Runtime JSON Schema outputs require the model card's API-specific configuration; Converse also needs `additionalModelRequestFields.text.format.strict: true`. The card states a Legacy period of at least 6 months.
+11. GPT-6.3 Astra uses the bare ID on Mantle (us-east-1 only), or `us.openai.gpt-6.3-astra` / `global.openai.gpt-6.3-astra` on runtime (no in-Region runtime form). Guardrails are Converse-only, and application inference profiles are InvokeModel/Converse-only. Converse accepts text/image user content, not documents or images in tool results. Runtime JSON Schema output on Converse also needs `additionalModelRequestFields.text.format.strict=true`. Standard tier only.
+
+## Data-retention eligibility (`allowed_modes`) — the ZDR gate (verified December 15, 2026)
+
+Whether a model can run under **zero data retention (`none`)** is a per-model fact, structured here as `allowed_modes` and read by the Design retention filter (`design-ai.md` Step 1; `design-ai.py check`). It is independent of lifecycle and capability: a model can be Active, capable, and still **not** `none`-capable. The authoritative source is the Bedrock User Guide's **`abuse-detection.html`** (the covered-model buckets and named exceptions) and **`data-retention.html`** (the mode semantics and the worked `allowed_modes` examples); read them when a workload's retention requirement gates the choice — do not infer a model's modes from its vendor. The four modes order **`none` < `default` < `aws_review` < `provider_data_share`**; a model is usable when the effective (project → account → Region-inherited model default) mode is **at least** its minimum. Full posture — scope, trusted programs, the enforcement SCP — is in `ai-security-core.md` § Data-retention posture (ZDR); this section carries only the per-model classification.
+
+**Default: every model is `none`-capable** (`allowed_modes` includes `none`) **unless it is a retention-requiring model below.** `abuse-detection.html` states Claude models released **before** Claude Fable 5 do **not** require retention.
+
+**Retention-requiring models** (not `none`-capable by default — a `none` mode **blocks** them unless a trusted program excepts them):
+
+| Model(s) | `allowed_modes` | Minimum mode | Note |
+| -------- | --------------- | ------------ | ---- |
+| Anthropic **Claude Fable 5 / 5.1 / 5.2** (Covered Models) | `["aws_review", "provider_data_share"]` | `aws_review` | ≤30-day retention + human review **by AWS inside the AWS boundary**; never shared with the provider under any mode. **No Fable-5-vs-5.1/5.2 sharing distinction** — all three are identical here. **EFS exception:** until Enterprise Frontier Safeguards ships, eligible customers can use **Fable 5.2** under ZDR (`none`) for internal use through at least **2027-06-30**. |
+| Anthropic **Claude Mythos** family (Mythos 5 / 5.2) | `["aws_review", "provider_data_share"]` | `aws_review` | Covered Model — the same underlying model as Claude Fable, differing only in safeguards and access (via Anthropic's Cyber Verification and Life Sciences Verification programs). A gated Preview, not a migration target. |
+| **OpenAI models, general** (GPT-5.x, GPT-6.x Sol/Luna/Terra/Astra, …) | `["default", "aws_review", "provider_data_share"]`; **→ adds `none` after the OpenAI ZDR trusted-access opt-in** | `default` (or `none` once enrolled) | Classifier-flagged traffic retained ≤30 days for abuse detection, inside the AWS boundary. `none`-capable **only** after the account opts into **OpenAI ZDR** (a trusted-access program); absent enrollment they cannot run under `none`. |
+| **OpenAI GPT-6 Cyber** | `["default", "aws_review", "provider_data_share"]` | `default` | **ZDR is not available for this model** — it can never run under `none`. PSP (Private Safety Processing) can store its traffic in the customer's own S3 bucket + KMS under `default`. |
+
+**Excluded from retention (fully `none`-capable, no opt-in):** the OpenAI open-weight models **GPT OSS Safeguard 120B / 20B** and **`openai.gpt-oss-120b` / `openai.gpt-oss-20b`** are named by `abuse-detection.html` as not subject to abuse-detection retention.
+
+The **Design filter** (`design-ai.py check`) enforces this table as a validator rule: no **retention-requiring** target may be `zdr_enforced` under mode `none` — the Anthropic Covered Models (Fable 5 / 5.1 / 5.2, Mythos), **GPT-6 Cyber**, and the general **OpenAI** models (GPT-5.x / 6.x — every `openai.*` except the `gpt-oss` family) that need the OpenAI ZDR opt-in all fail that check, and must instead be `trusted_program_exception` (naming the program) or `excluded_retention_required`. **GPT-6 Cyber** can only ever be `excluded_retention_required` (ZDR is never available for it, not even via a trusted program). Only a genuinely `none`-capable id (the `gpt-oss` family, pre-Fable Claude, Nova / Titan, …) may be `zdr_enforced`. When this table changes, update the id sets (`COVERED_MODEL_IDS`, `NEVER_ZDR_MODEL_IDS`, and the `openai.*` opt-in rule) in `design-ai.py` in the same change.
 
 ## Legacy / EOL Models (as of December 7, 2026)
 
@@ -247,7 +281,8 @@ After selecting a Bedrock model for each workload:
 2. If the model is in the **exclusion zone** (≤90 days to EOL) or EOL: reject it. Use the Active replacement.
 3. If the model is Legacy but >90 days from EOL: replace with Active replacement if one exists. If no Active replacement exists, note the EOL date and recommend the user plan a follow-up migration.
 4. If Active: proceed normally.
-5. If `restricted` (Covered Model or gated preview — see the Status table below): do not select it as a default or as `recommended_model` / `backup_model`; name it only when the user explicitly asks for a frontier model, together with its access requirement.
+5. If `restricted` (a gated preview, or a Covered Model — see the Status table below and § Data-retention eligibility): do not select it as a default or as `recommended_model` / `backup_model`; name it only when the user explicitly asks for a frontier model, together with its access requirement.
+6. Apply the **data-retention filter** when `data_retention_mode` is `none` (ZDR required): exclude any target whose `allowed_modes` omit `none` (the retention-requiring models in § Data-retention eligibility) unless a trusted program excepts it, and set each row's `retention_posture` (`design-ai.md` Step 1, `design-ai.py check`). An unread or `unknown` mode never resolves to ZDR.
 
 ### Estimate Phase (`estimate-ai.md`)
 
@@ -268,7 +303,7 @@ The multi-provider quick reference table includes a `Status` column:
 | `legacy (EOL YYYY-MM-DD)`   | Legacy, >90 days from EOL. Listed for reference, annotated.                                                                                                                                                                                                                                                                                 |
 | `excluded (EOL YYYY-MM-DD)` | ≤90 days from EOL. Kept for existing users but must not be selected for new migrations.                                                                                                                                                                                                                                                     |
 | `EOL (YYYY-MM-DD)`          | Past EOL and listed under Removed. Inference requests fail. Rates are historical only; never select.                                                                                                                                                                                                                                        |
-| `restricted (<reason>)`     | Access-restricted: a Covered Model that needs an account-level data-retention opt-in (`aws_review` or `provider_data_share`), or a gated preview. Never `recommended_model` / `backup_model`, never a default; offer only on explicit user request, with the requirement stated. Claude Fable 5 / 5.1 and the Mythos line carry this value. |
+| `restricted (<reason>)`     | Access-restricted: a **gated preview**, or a **Covered Model** whose retention classification is `aws_review` (its structured `allowed_modes` live in § Data-retention eligibility, which the Design filter reads — the `restricted` string is the human-readable flag, not the gate). Never `recommended_model` / `backup_model`, never a default; offer only on explicit user request, with the requirement stated. Claude Fable 5 / 5.1 and the Mythos line carry this value. |
 
 When refreshing the cache, recompute `days_to_eol` and refresh the `active` / `legacy` / `excluded` / `EOL` values from the [model lifecycle page](https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle.html). **Preserve an existing `restricted (…)` value** — that page publishes only active / legacy / EOL and does not track access gating, so it can never produce `restricted`; change or remove a `restricted` value only when the model card's access requirement itself changed (data-retention mode, gated preview status).
 

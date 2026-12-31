@@ -24,8 +24,24 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 BMA = SKILLS / "bedrock-migration-assessment"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gcp_discover_app_code_source  # noqa: E402
+
+
+class _ReassembledRoute:
+    """Path-like stand-in whose read_text() returns a skill's full route text — the core file
+    plus the sub-file(s) it loads past a gate. gcp's app-code discovery moves the Mantle-selector
+    step and its outputs into discover-app-code-ai.md, so the scanner contracts read the route."""
+
+    def __init__(self, reader):
+        self._reader = reader
+
+    def read_text(self, *args, **kwargs) -> str:
+        return self._reader()
+
+
 SCANNERS = {
-    "gcp": SKILLS / "gcp-to-aws" / "references" / "phases" / "discover" / "discover-app-code.md",
+    "gcp": _ReassembledRoute(gcp_discover_app_code_source.read_text),
     "azure": SKILLS / "azure-to-aws" / "references" / "phases" / "discover" / "discover-app-code.md",
     "bma": BMA / "references" / "phases" / "discover" / "discover-app-code.md",
 }

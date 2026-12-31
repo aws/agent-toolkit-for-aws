@@ -12,7 +12,8 @@ Shared warnings and constraints for all agentic migration paths. Loaded once by 
 > *operational* concerns — quotas, model lifecycle, AgentCore availability. For the Bedrock
 > **security** posture — Guardrails (PII / prompt-attack filters), PrivateLink / VPC endpoints,
 > model-invocation logging + KMS, least-privilege IAM with `bedrock:GuardrailIdentifier`
-> enforcement, and the safety eval — load `references/vendored/ai/ai-security-core.md`. It fires
+> enforcement, and the safety eval — see `ai-security-core.md`, which `design-ai.md` loads on
+> every Bedrock design (in the skills that run a Bedrock design phase and vendor it). It applies
 > whenever the design includes a Bedrock workload (agentic or not) and is driven by the
 > `compliance/compliance-core.md` data-classification answer. Do not duplicate its rows here.
 
@@ -56,7 +57,7 @@ Inference on `bedrock-mantle` for these models is governed by **two per-model, p
 | Medium          | Medium     | Monitor 429s against **token** throughput, not request rate; enable prompt caching                 |
 | High            | High       | Enable prompt caching first (cached input is exempt from input TPM), then request a quota increase |
 
-**Every proprietary GPT model on Bedrock has a `bedrock-runtime` path via CRIS inference profiles.** GPT-5.6 Terra and Luna (`us.`/`in.`/`global.`), and `us.`/`global.` only for GPT-5.6 Sol, GPT-6 Astra/Sol/Luna/6.1 Sol/6.1 Terra, and GPT-5.5 / GPT-5.4 (the GPT-5.6 Sol card lists no `in.` profile; per their model cards read 2026-11-06, [GPT-5.4](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html), [GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)) all list `bedrock-runtime` with Responses, Chat Completions and Converse; none has a runtime in-region form. The model cards recommend runtime for new applications. It is a legitimate endpoint option with its own quota family, and for GPT-5.6 / GPT-6 on Global CRIS it is also the cost-parity option (the GPT-5.5 / GPT-5.4 cards publish In-Region pricing only). A same-model endpoint switch is not a model change; only moving to a Bedrock-native model or `gpt-oss` carries the eval cost of a model change. Scaling levers on the mantle path, in order:
+**Every proprietary GPT model on Bedrock has a `bedrock-runtime` path via CRIS inference profiles.** GPT-5.6 Terra and Luna (`us.`/`in.`/`global.`), and `us.`/`global.` only for GPT-5.6 Sol, GPT-6 Astra/Sol/Luna/6.1 Sol/6.1 Terra/6.3 Astra, and GPT-5.5 / GPT-5.4 (the GPT-5.6 Sol card lists no `in.` profile; per their model cards read 2026-11-06, [GPT-5.4](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html), [GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)) all list `bedrock-runtime` with Responses, Chat Completions and Converse; none has a runtime in-region form. The model cards recommend runtime for new applications. It is a legitimate endpoint option with its own quota family, and for GPT-5.6 / GPT-6 on Global CRIS it is also the cost-parity option (the GPT-5.5 / GPT-5.4 cards publish In-Region pricing only). A same-model endpoint switch is not a model change; only moving to a Bedrock-native model or `gpt-oss` carries the eval cost of a model change. Scaling levers on the mantle path, in order:
 
 1. Prompt caching (GPT-5.6 and GPT-6 on mantle; GPT-5.5 / GPT-5.4 list implicit caching on `bedrock-runtime` Responses only) — 90% off cached input and exempt from the input-TPM quota
 2. Exponential backoff with a bounded retry count (`max_retries` on the OpenAI SDK)
@@ -100,6 +101,8 @@ Compare costs against measured source spend or verified source rates.
 ### Other models on Mantle
 
 For non-OpenAI models served through Mantle, verify current quota dimensions and any shared-account limits in the [Mantle documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html) before advising on throughput. Do not carry the OpenAI TPM-only model over to other providers without checking, and do not assume previously documented shared-RPM behavior still applies.
+
+> **Throughput limits are not an abuse control.** The quotas above cap aggregate throughput; they do not stop a single leaked key, runaway loop, or abusive tenant from draining spend or exhausting a shared quota. For that, add a **per-principal token budget and request throttle** in the application and lean on the emitted Bedrock budget / Cost Anomaly monitor — the OWASP LLM10 (unbounded consumption) control, `references/vendored/ai/ai-security-core.md` Part 1 row 11. It is a security control, not only a throughput one.
 
 ---
 

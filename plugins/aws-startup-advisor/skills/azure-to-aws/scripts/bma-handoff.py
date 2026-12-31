@@ -65,9 +65,11 @@ PREFS_OBJECTS = ("global", "design_constraints", "metadata", "startup_constraint
 CHOSEN_BY = {"DETECTED": "extracted", "ESSENTIAL": "user"}
 # bedrock-migration-assessment schema-preferences.md constraint catalog: question text and design_consequence per host answer.
 HOST_QUESTIONS = {"target_region": "Which AWS Region should this migration target?",
-                  "compliance": "Do you have any compliance or regulatory requirements?"}
+                  "compliance": "Do you have any compliance or regulatory requirements?",
+                  "data_classification": "What kinds of sensitive data does this workload store or process?"}
 HOST_CONSEQUENCES = {"target_region": "Bedrock resources deploy in {}; model availability is checked for this region",
-                     "compliance": "{} gates Bedrock models, regions, and logging"}
+                     "compliance": "{} gates Bedrock models, regions, and logging",
+                     "data_classification": "{} widens the Bedrock Guardrail's managed sensitive-information filter"}
 FIXES = {"inventory_unreadable": "; run azure-to-aws Discover again", "legacy_unreadable": "; run azure-to-aws Discover again",
          "preferences_unreadable": "; run azure-to-aws Clarify again", "handoff_unreadable": "; run route and convert again",
          "host_answers_unreadable": "; run host-answers again", "scan_unreadable": "; scan the code with bedrock-migration-assessment again"}
@@ -532,6 +534,9 @@ def _host_answer(field: str, row: Any) -> dict | None:
         if not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
             return None
         value = value or ["none"]
+    if field == "data_classification":
+        if not (isinstance(value, list) and all(isinstance(v, str) for v in value)) or not value:
+            return None
     disposition = row.get("disposition")
     chosen_by = CHOSEN_BY.get(disposition) or (("default" if row.get("value") == row.get("default") else "user")
                                                 if disposition == "PROPOSED" else None)
@@ -554,7 +559,7 @@ def _host_constraints(azure_dir: Path) -> dict:
         raise HandoffError("preferences_missing", "this run moves infrastructure but has no preferences.json; run azure-to-aws Clarify first")
     prefs = _azure_prefs(prefs_path)
     out = {}
-    for field, section in (("target_region", "global"), ("compliance", "design_constraints")):
+    for field, section in (("target_region", "global"), ("compliance", "design_constraints"), ("data_classification", "design_constraints")):
         answer = _host_answer(field, (prefs.get(section) or {}).get(field))
         if answer is not None:
             out[field] = answer

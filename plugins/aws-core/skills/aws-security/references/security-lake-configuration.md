@@ -38,7 +38,7 @@ Works from both standalone and delegated administrator accounts.
    aws securitylake get-data-lake-sources
    ```
 
-   Report every returned `sourceName`, account and `sourceStatuses` entry, including source names not previously seen. A source absent from this response is not proven unsupported or unconfigured outside the queried account and Region scope.
+   Report every returned `sourceName`, account and `sourceStatuses` entry, including source names not previously seen. A source absent from this response is not proven unsupported or unconfigured outside the queried account scope. The CLI Region selects the API endpoint; `get-data-lake-sources` filters by account, not source Region.
 
 3. List configured log sources for detail:
 
@@ -61,7 +61,7 @@ Works from both standalone and delegated administrator accounts.
    | Check | Status | Detail |
    |---|---|---|
    | Data lake enabled (region) | Configured | createStatus=COMPLETED |
-   | AWS source `<sourceName>` | Configured / Not Configured / UNKNOWN | Account, Region, version and returned status |
+   | AWS source `<sourceName>` | Configured / Not Configured / UNKNOWN | Account and returned status from `get-data-lake-sources`; Region and version only when returned by `list-log-sources` |
    | Subscribers | N configurations observed | Delivery/consumption NOT ASSESSED unless evidenced |
 
 6. MUST report every configured source returned by the account APIs and assess every supported source identified from the latest documentation for the reviewed Region. Newly supported source names are included automatically.

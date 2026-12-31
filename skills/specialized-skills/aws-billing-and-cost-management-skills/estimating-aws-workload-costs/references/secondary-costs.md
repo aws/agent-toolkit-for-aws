@@ -138,7 +138,7 @@ Storage, I/O and backups bill in `AmazonRDS`, not EBS.
 
 | Companion | Service code | Origin | Applies when |
 |---|---|---|---|
-| Data transfer | `AWSDataTransfer` | optional | global tables, or reads from the internet or another region |
+| Data transfer | `AWSDataTransfer` | optional | reads from the internet or another region (global table replication has no data transfer charge) |
 | KMS | `awskms` | optional | an AWS managed or customer managed key (the default AWS owned key is free) |
 | CloudWatch | `AmazonCloudWatch` | optional | alarms |
 
@@ -302,7 +302,7 @@ its condition holds, even when it prices at $0.
 | CloudWatch | `DataScanned-Bytes` (Logs Insights queries) | logs are kept and someone queries them (assume yes for application logs) |
 | CloudWatch | `S3-Egress-Bytes` | logs are delivered or exported to S3 |
 | DynamoDB | `TimedPITRStorage-ByteHrs` | point-in-time recovery is on |
-| DynamoDB | `ReplWriteRequestUnits` (on-demand) or `ReplWriteCapacityUnit-Hrs` (provisioned) in every replica region, the table's own region included, in place of the table's `WriteRequestUnits` or `WriteCapacityUnit-Hrs`; storage and point-in-time recovery lines in every replica region; a `<from>-<to>-AWS-Out-Bytes` line for each replica region | the table is a global table |
+| DynamoDB | `ReplWriteRequestUnits` (on-demand) or `ReplWriteCapacityUnit-Hrs` (provisioned) in every replica region, the table's own region included, in place of the table's `WriteRequestUnits` or `WriteCapacityUnit-Hrs`; storage and point-in-time recovery lines in every replica region. No data transfer line: DynamoDB doesn't charge for replicating a global table between regions | the table is a global table |
 | SNS | `Requests-Tier1` (publishes), and `DeliveryAttempts-<protocol>` for each subscriber type, such as `DeliveryAttempts-SQS` | always |
 | SQS | `Requests-RBP`, and `Requests-FIFO-RBP` for FIFO queues | always |
 | X-Ray | `XRay-TracesStored` and `XRay-TracesAccessed` | tracing is on |

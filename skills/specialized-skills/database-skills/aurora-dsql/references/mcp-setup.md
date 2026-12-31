@@ -10,17 +10,17 @@ access.
 |-----------------------------------------------------|----------------------------------------------------------------------------|
 | Run an ad-hoc SELECT / DDL / DML against a cluster  | [`scripts/psql-connect.sh`](../scripts/psql-connect.sh)                    |
 | Look up DSQL service limits, docs, or skills        | AWS MCP Server `aws___search_documentation` / `aws___read_documentation`   |
-| Make an AWS API call (`dsql:`, `iam:`, etc.)        | AWS MCP Server `aws___call_aws`                                            |
+| Make an AWS API call (`dsql:`, `iam:`, etc.)        | AWS MCP Server `aws___run_script` (`call_boto3`)                           |
 | Run a sandboxed Python script that calls AWS APIs   | AWS MCP Server `aws___run_script`                                          |
 | Application code (Python, JS, Java, Go, Rust, etc.) | The language-specific [DSQL Connector](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/aws-sdks.html) |
+| Read AAS / wait events via PromQL (Workflow 13)     | CloudWatch MCP server (optional) — see below                               |
 
 ## AWS MCP Server (recommended)
 
 The AWS MCP Server is the canonical AWS knowledge + API integration for coding assistants. It
 ships with knowledge tools (`aws___search_documentation`, `aws___read_documentation`,
 `aws___recommend`, `aws___retrieve_skill`, `aws___list_regions`, `aws___get_regional_availability`)
-and AWS API tools (`aws___call_aws`, `aws___run_script`, `aws___get_tasks`,
-`aws___get_presigned_url`).
+and AWS API tools (`aws___run_script`, `aws___get_tasks`, `aws___get_presigned_url`).
 
 See [mcp-tools.md](mcp-tools.md) for the canonical surface and per-tool detail; the official tool
 list lives at
@@ -32,7 +32,24 @@ The setup steps differ per coding assistant (Claude Code, Gemini, Codex, Kiro, e
 the AWS docs page rather than caching invocation details here.
 
 After installation, this skill will use `aws___search_documentation` to verify DSQL service limits
-on demand (see the limit table in [SKILL.md](../SKILL.md#aws-knowledge-via-the-aws-mcp-server-optional)).
+on demand (see the limit table in [documentation-tools.md](documentation-tools.md)).
+
+## CloudWatch MCP server (optional, Workflow 13)
+
+System diagnostics ([system-diagnostics/workflow.md](system-diagnostics/workflow.md)) reads
+Average Active Sessions (AAS) through PromQL. Where the **CloudWatch MCP server** is installed
+(see [Querying with MCP tools](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-PromQL-Querying.html)),
+its `execute_promql_query`, `execute_promql_range_query`, `get_promql_label_values` and
+`get_metric_data` tools run every phase directly. Without it, the workflow uses the AWS CLI for
+commit and OCC metrics and asks the user to run the PromQL in CloudWatch Query Studio.
+
+- The profile needs `cloudwatch:GetMetricData` and `cloudwatch:ListMetrics`.
+- Query the cluster's own region: set it as the server's default region, or pass the PromQL tools
+  a per-call `region`. PromQL is only available in some regions — see
+  [Supported AWS Regions](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-PromQL.html#CloudWatch-PromQL-Regions).
+- **Restart after enabling.** MCP tools are registered when the session starts. A server enabled
+  or fixed mid-session can show as "Connected" while its tools return "No such tool available"
+  until the coding assistant restarts.
 
 ## Credential reminder
 
@@ -42,6 +59,6 @@ Whichever path you use:
   persist them, regenerate per session
 - Reserve `generate-db-connect-admin-auth-token` for cluster setup, role grants, and DDL; use
   the scoped variant for app workloads
-- Always use `sslmode=verify-full` (or at minimum `require`) — DSQL rejects non-TLS connections
+- Always use `sslmode=verify-full`, never `require` (it does not check the server certificate) — DSQL rejects non-TLS connections
 
 For end-to-end credential and connection guidance, see [authentication-guide.md](auth/authentication-guide.md).

@@ -2,7 +2,9 @@
 
 **Last verified:** 2026-10-10
 **GPT-6.1 Terra verified:** 2026-10-27
+**GPT-6.3 Astra verified:** 2026-12-18 against its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html); the model-selection catalogs list it as `reference_only`, so automatic selection still targets GPT-6 Astra
 **GPT-5.5 / GPT-5.4 re-verified:** 2026-11-06 against their model cards ([GPT-5.4](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html), [GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)) — both now list `bedrock-runtime` (Responses, Chat Completions, Converse via `us.`/`global.` CRIS ids), Chat Completions on mantle, a 1.05M context window and a long-context price tier
+**Data-handling / ZDR re-verified:** 2026-12-15 — the OpenAI-specific retention facts are stated inline (§ Features With No Bedrock Equivalent → "Data handling"); the full provider-agnostic data-retention mode taxonomy is in `ai-security-core.md` § Data-retention posture (ZDR) in the skills that vendor that file
 **Sources:** [OpenAI model cards](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-openai.html) (per-model
 cards linked below), [GPT-5.6 launch post](https://aws.amazon.com/blogs/machine-learning/get-started-with-openai-gpt-5-6-sol-terra-and-luna-on-amazon-bedrock/),
 [GPT-5.6 GA announcement](https://aws.amazon.com/about-aws/whats-new/2026/07/openai-gpt-sol-terra/),
@@ -28,11 +30,12 @@ risk) all defer to it. Do not restate model IDs, regions, or endpoint paths else
 | GPT-6 Astra         | `openai.gpt-6-astra`                     | Sep 8, 2026  | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html)                                                      |
 | GPT-6.1 Sol         | `openai.gpt-6.1-sol`                     | Sep 29, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html)                                                      |
 | GPT-6.1 Terra       | `openai.gpt-6.1-terra`                   | Oct 26, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html)                                                    |
+| GPT-6.3 Astra       | `openai.gpt-6.3-astra`                   | Dec 11, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html)                                                    |
 | GPT-6 Sol           | `openai.gpt-6-sol`                       | Sep 22, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-sol.html)                                                        |
 | GPT-6 Luna          | `openai.gpt-6-luna`                      | Sep 22, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html)                                                       |
-| GPT-5.6 Sol         | `openai.gpt-5.6-sol`                     | Jul 13, 2026 | 1M      | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html)                                                       |
-| GPT-5.6 Terra       | `openai.gpt-5.6-terra`                   | Jul 13, 2026 | 1M      | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-terra.html)                                                     |
-| GPT-5.6 Luna        | `openai.gpt-5.6-luna`                    | Jul 13, 2026 | 1M      | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-luna.html)                                                      |
+| GPT-5.6 Sol         | `openai.gpt-5.6-sol`                     | Jul 13, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html)                                                       |
+| GPT-5.6 Terra       | `openai.gpt-5.6-terra`                   | Jul 13, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-terra.html)                                                     |
+| GPT-5.6 Luna        | `openai.gpt-5.6-luna`                    | Jul 13, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-luna.html)                                                      |
 | GPT-5.5             | `openai.gpt-5.5`                         | Jun 1, 2026  | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)                                                           |
 | GPT-5.4             | `openai.gpt-5.4`                         | Jun 1, 2026  | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html)                                                           |
 | gpt-oss-120b        | `openai.gpt-oss-120b`                    | Aug 5, 2025  | 128K    | Active    | open-weight; also on `bedrock-runtime` as `openai.gpt-oss-120b-1:0`                                                                                  |
@@ -47,11 +50,14 @@ share a generation with a future `Sol`. **GPT-6** carries forward `Sol` and `Lun
 **GPT-6.1 Sol** is a point-release upgrade to GPT-6 Sol (same tier, improved capability, a deeper cache-read
 discount) — not a new tier name (cite [openai.com/index/introducing-gpt-6-1-sol/](https://openai.com/index/introducing-gpt-6-1-sol/)).
 
-GPT-6 Astra is the newest, most capable OpenAI model in this catalog. Sol remains an Active,
+GPT-6 Astra is the newest, most capable OpenAI model that automatic selection targets. GPT-6.3 Astra, the
+next generation of GPT-6.2 Astra on its model card, is catalogued as `reference_only`: use it for lookups and
+pricing, not as an automatic target. Sol remains an Active,
 lower-cost reasoning alternative; Astra does not make existing GPT-5.x sources require a model upgrade.
 
 > **Context-window conflict (resolved):** the GPT-5.6 launch blog states 272K for all three variants; all three
-> model cards state 1M. **The model cards are authoritative** — use 1M for GPT-5.6. The GPT-5.5 and GPT-5.4 cards
+> model cards (re-read 2026-12-29) state 1,050,000 tokens with 128,000 max output. **The model cards are
+> authoritative** — use 1.05M for GPT-5.6. The GPT-5.5 and GPT-5.4 cards
 > (read 2026-11-06) state 1,050,000 tokens shared between input and output with 128,000 max output; the 272K figure
 > recorded earlier is now only their short-/long-context pricing breakpoint. Re-check on refresh; if AWS corrects
 > the blog, the cards still win.
@@ -144,7 +150,7 @@ Constraints that still break naive assumptions:
 2. **The endpoints take different model-id forms.** Mantle takes the bare `openai.gpt-5.6-*` id and has no CRIS;
    `bedrock-runtime` takes ONLY a CRIS inference-profile id (`us.` or `global.` prefixed; Terra and Luna also have `in.` for India Regions and `us-gov.` for GovCloud) and has no
    in-region form. `bedrock:ListInferenceProfiles` returns the CRIS profiles (5.6, and `us.`/`global.` for
-   GPT-5.5 / GPT-5.4 per their cards); it never returns the bare mantle ids.
+   GPT-5.5 / GPT-5.4 per their cards, plus `us-gov.` for GPT-5.4 in GovCloud); it never returns the bare mantle ids.
 3. **API surfaces differ by endpoint.** The 5.6 cards list `Responses`, `Chat Completions`, `Invoke`, and
    `Converse` as supported APIs, with runtime-side feature splits (cards read 2026-11-08): **Guardrails and
    application inference profiles are Converse-only; implicit prompt caching applies on all four APIs and explicit
@@ -160,21 +166,22 @@ Constraints that still break naive assumptions:
 
 GPT-6 Astra and GPT-6.1 Sol support a new **Ultrafast** service tier (`service_tier: "ultrafast"`) at 6x Standard
 pricing, in addition to Standard — confirmed on both model cards' "Service Tiers" sections. GPT-6 Sol, GPT-6
-Luna, and GPT-6.1 Terra's model cards list only Standard. **None of the five GPT-6 models support Priority, Flex, or Reserved** —
+Luna, GPT-6.1 Terra, and GPT-6.3 Astra's model cards list only Standard. **None of the six GPT-6 models support Priority, Flex, or Reserved** —
 same as the GPT-5.6 family. This supersedes the blanket "Priority and Flex are not supported for these models"
 line elsewhere in this file for the GPT-6 family specifically: treat tier support as per-model, not blanket, going
 forward.
 
 GPT-6 Astra's `bedrock-mantle` endpoint is available in **both us-east-1 and us-west-2** (Standard in both;
-Ultrafast in us-east-1 only). GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, and GPT-6.1 Terra's `bedrock-mantle` is **us-east-1 only**. All
-five additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.` prefixes),
-matching the GPT-5.6 CRIS-breadth pattern. API support is NOT uniform across the five: GPT-6 Sol,
-GPT-6 Luna, GPT-6.1 Sol, and GPT-6.1 Terra support `Responses`, `Chat Completions`, `Converse`, AND `Invoke` on
-`bedrock-runtime` (Invoke is NOT available on `bedrock-mantle` for any of the five — mantle supports
+Ultrafast in us-east-1 only). GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra's `bedrock-mantle` is **us-east-1 only**. All
+six additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.` prefixes),
+matching the GPT-5.6 CRIS-breadth pattern. API support is NOT uniform across the six: GPT-6 Sol,
+GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra support `Responses`, `Chat Completions`, `Converse`, AND `Invoke` on
+`bedrock-runtime` (Invoke is NOT available on `bedrock-mantle` for any of the six — mantle supports
 only `Responses` and `Chat Completions` across the whole GPT-6/5.6 family). **GPT-6 Astra does NOT
 support `Invoke` on either endpoint** — Astra's `bedrock-runtime` surface is `Responses`, `Chat
 Completions`, and `Converse` only, and its `bedrock-mantle` surface is `Responses` and `Chat
-Completions` only (no `Converse`, no `Invoke`). Do not assume uniform API support across the GPT-6
+Completions` only (no `Converse`, no `Invoke`). GPT-6.3 Astra's card, unlike GPT-6 Astra's, lists `Invoke` on
+`bedrock-runtime`. Do not assume uniform API support across the GPT-6
 family — verify per-model, per-endpoint on the model card before approving an `InvokeModel` call
 path for any GPT-6 model.
 
@@ -258,6 +265,7 @@ re-verified 2026-11-06):
 | GPT-6 Luna    | yes       | —         | —         | —             | —             |
 | GPT-6.1 Sol   | yes       | —         | —         | —             | —             |
 | GPT-6.1 Terra | yes       | —         | —         | —             | —             |
+| GPT-6.3 Astra | yes       | —         | —         | —             | —             |
 | GPT-5.6 Sol   | yes       | yes       | —         | —             | —             |
 | GPT-5.6 Terra | yes       | yes       | yes       | yes           | yes           |
 | GPT-5.6 Luna  | yes       | yes       | yes       | yes           | yes           |
@@ -266,15 +274,19 @@ re-verified 2026-11-06):
 
 GPT-5.6 Terra and Luna reached AWS GovCloud (US-West, US-East) in August 2026 — newer than the rest of this matrix.
 
-**Astra runtime availability:** US Geo CRIS can be called from `us-east-1`, `us-east-2`, `us-west-1`,
-`us-west-2`, and `ca-central-1`. Global CRIS additionally supports `eu-central-1`, `eu-north-1`,
+**Astra runtime availability** (card re-read 2026-12-29): US Geo CRIS can be called from `us-east-1`, `us-east-2`, `us-west-1`,
+`us-west-2`, `ca-central-1`, and `ca-west-1`. Global CRIS additionally supports `eu-central-1`, `eu-north-1`,
 `eu-west-1`, `eu-west-2`, `eu-west-3`, `ap-northeast-1`, `ap-northeast-2`, `ap-northeast-3`,
 `ap-south-1`, `ap-southeast-1`, `ap-southeast-2`, and `sa-east-1`. No EU/India Geo profile or
 GovCloud region is listed on the Astra card. A Canada caller using US Geo still routes to the US.
-**GPT-6 Astra's mantle reach is us-east-1 and us-west-2; GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, and GPT-6.1 Terra are us-east-1
-only.** All five additionally reach broad commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
+GPT-6.3 Astra's card adds `ca-west-1` to the US Geo sources and lists Global CRIS from 31 commercial
+Regions (every runtime Region on its card except `me-south-1`); it has no EU/India Geo profile or GovCloud Region either.
+**GPT-6 Astra's mantle reach is us-east-1 and us-west-2; GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra are us-east-1
+only.** All six additionally reach broad commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
 inference profiles), same as GPT-5.6 — a region outside the mantle matrix does not block the same-model path for
-any GPT-6 model, it just means using the runtime endpoint with a CRIS id.
+any GPT-6 model, it just means using the runtime endpoint with a CRIS id. The GPT-6 Sol, GPT-6 Luna and
+GPT-6.1 Sol cards (re-read 2026-12-29) list US Geo sources `us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`,
+`ca-central-1` and `ca-west-1`; GPT-6 Sol and GPT-6 Luna also list Global CRIS from 31 commercial Regions.
 
 **GPT-5.6 additionally reaches most commercial regions via `bedrock-runtime` CRIS** (Geo `us.`, plus `in.` and
 `us-gov.` for Terra and Luna; Global `global.` inference profiles; the Sol card's runtime footprint spans 30+ regions). So a region outside the mantle
@@ -286,8 +298,9 @@ id, with the data-residency implications of cross-region routing.
 `ca-west-1`. Global CRIS (`global.openai.gpt-5.5` / `global.openai.gpt-5.4`) is listed in those six plus
 `mx-central-1`, every EU region (`eu-central-1/2`, `eu-north-1`, `eu-south-1/2`, `eu-west-1/2/3`), `ap-east-2`,
 `ap-northeast-1/2/3`, `ap-south-1/2`, `ap-southeast-1` through `-7`, `il-central-1`, `me-central-1`, `me-south-1`,
-`af-south-1` and `sa-east-1` (33 regions). No runtime in-region form, no EU/India Geo profile, and no GovCloud
-runtime row. So the mantle matrix is no longer a hard gate for GPT-5.5 / GPT-5.4; only a strictly in-region
+`af-south-1` and `sa-east-1` (33 regions). No runtime in-region form and no EU/India Geo profile. The GPT-5.4
+card (re-read 2026-12-29) also lists `us-gov.openai.gpt-5.4` for `us-gov-east-1` and `us-gov-west-1`; GPT-5.5
+has no GovCloud runtime row. So the mantle matrix is no longer a hard gate for GPT-5.5 / GPT-5.4; only a strictly in-region
 requirement outside the mantle matrix blocks the same-model path.
 
 Verify current footprints per model card / `aws___get_regional_availability` (AWS MCP Server) — the CRIS lists move faster than this file.
@@ -314,9 +327,9 @@ labelled as such, and must not be turned into a verified premium or savings perc
 them. The same Global-CRIS-is-cost-neutral / in-Region-and-Geo-is-~10%-more pattern applies to the GPT-6 family below.
 Never state either number without stating the inference option it belongs to.
 
-### GPT-6 Astra / Sol / Luna / 6.1 Sol — short context (≤272K)
+### GPT-6 Astra / Sol / Luna / 6.1 Sol / 6.3 Astra — short context (≤272K)
 
-Read off each model's own AWS Bedrock model card (fetched 2026-10-10) and OpenAI's own pricing page
+Read off each model's own AWS Bedrock model card (fetched 2026-10-10; GPT-6.3 Astra read 2026-12-18) and OpenAI's own pricing page
 ([developers.openai.com/api/docs/pricing](https://developers.openai.com/api/docs/pricing)). Global CRIS rates
 equal OpenAI's own standard rates (stated explicitly on every GPT-6 model card); In-Region and Geo/US-CRIS carry
 the familiar 10% premium.
@@ -327,11 +340,13 @@ the familiar 10% premium.
 | GPT-6 Sol   | 2.20 · 2.75 · 0.22 · 11.00                                  | 2.00 · 2.50 · 0.20 · 10.00                           |
 | GPT-6 Luna  | 0.11 · 0.1375 · 0.011 · 0.55                                | 0.10 · 0.125 · 0.01 · 0.50                           |
 | GPT-6.1 Sol | 2.20 · 2.75 · 0.11 · 11.00                                  | 2.00 · 2.50 · 0.10 · 10.00                           |
+| GPT-6.3 Astra | 8.80 · 11.00 · 0.44 · 44.00                               | 8.00 · 10.00 · 0.40 · 40.00                          |
 
-GPT-6.1 Sol's cache-read rate is deeper (0.05x vs the other three models' 0.10x) — this is the one real pricing
-differentiator between Sol and 6.1 Sol beyond the base model upgrade; input/output are identical between the two.
+GPT-6.1 Sol's cache-read rate is deeper (0.05x vs the 0.10x of GPT-6 Astra, Sol and Luna; GPT-6.3 Astra also
+uses 0.05x) — this is the one real pricing differentiator between Sol and 6.1 Sol beyond the base model upgrade;
+input/output are identical between the two.
 
-### GPT-6 Astra / Sol / Luna / 6.1 Sol — long context (>272K input; full request repriced)
+### GPT-6 Astra / Sol / Luna / 6.1 Sol / 6.3 Astra — long context (>272K input; full request repriced)
 
 | Model       | In-Region/Geo-CRIS (in · cache-write · cache-read · out) | Global CRIS (in · cache-write · cache-read · out) |
 | ----------- | ---------------------------------------------------------- | ---------------------------------------------------- |
@@ -339,10 +354,11 @@ differentiator between Sol and 6.1 Sol beyond the base model upgrade; input/outp
 | GPT-6 Sol   | 4.40 · 5.50 · 0.44 · 16.50                                  | 4.00 · 5.00 · 0.40 · 15.00                           |
 | GPT-6 Luna  | 0.22 · 0.275 · 0.022 · 0.825                                | 0.20 · 0.25 · 0.02 · 0.75                            |
 | GPT-6.1 Sol | 4.40 · 5.50 · 0.22 · 16.50                                  | 4.00 · 5.00 · 0.20 · 15.00                           |
+| GPT-6.3 Astra | 17.60 · 22.00 · 0.88 · 66.00                              | 16.00 · 20.00 · 0.80 · 60.00                         |
 
-Context window is **1.05M tokens** for all four models (confirmed on every model card); a workload above 272K
-context must be priced at this long-context tier. Max output tokens: 128,000 (Astra, Sol, Luna) / 131,072
-(6.1 Sol).
+Context window is **1.05M tokens** for all five models (confirmed on every model card); a workload above 272K
+context must be priced at this long-context tier. Max output tokens: 128,000 (GPT-6 Astra, Sol, Luna) / 131,072
+(6.1 Sol) / 130,000 (6.3 Astra).
 
 Astra cache-write rates use a **30-minute cache-write** window. Verify the source
 provider rate before claiming savings or parity for the selected context tier.
@@ -355,7 +371,7 @@ provider rate before claiming savings or parity for the selected context tier.
 | Terra | 2.20 · 13.20               | 2.00 · 12.00           | 2.75 / 0.22                    |
 | Luna  | 0.22 · 1.32                | 0.20 · 1.20            | 0.275 / 0.022                  |
 
-### GPT-5.6 — long context (1M): 2.0x input / 1.5x output of short-context, per option
+### GPT-5.6 — long context (>272K input): 2.0x input / 1.5x output of short-context, per option
 
 | Model | In-Region / Geo (in · out) | Global CRIS (in · out) |
 | ----- | -------------------------- | ---------------------- |
@@ -375,7 +391,7 @@ purpose. Long-context rates apply to all input and output tokens of a request ab
 | Model   | Short context ≤272K (in · cache read · out) | Long context >272K (in · cache read · out) | Notes                                    |
 | ------- | ------------------------------------------- | ------------------------------------------ | ---------------------------------------- |
 | GPT-5.5 | 5.50 · 0.55 · 33.00                         | 11.00 · 1.10 · 49.50                       | no cache-write rate published            |
-| GPT-5.4 | 2.75 · 0.275 · 16.50                        | 5.50 · 0.55 · 24.75                        | GovCloud (US-West) short: 3.375 · 0.3375 · 20.25 |
+| GPT-5.4 | 2.75 · 0.275 · 16.50                        | 5.50 · 0.55 · 24.75                        | GovCloud (US-West) short: 3.30 · 0.33 · 19.80 (price list, authoritative; card still lists 3.375 · 0.3375 · 20.25 — live conflict) |
 
 > **The Luna "blog discrepancy" resolved differently than first recorded.** The AWS News Blog's 0.20 / 1.20 is not
 > an error — it is the **Global CRIS** rate, now published on the Luna card. An earlier revision of this file said
@@ -387,11 +403,12 @@ purpose. Long-context rates apply to all input and output tokens of a request ab
 
 For GPT-6.1 Terra, use its dedicated price table above and its model card's API-specific caching rules; do not inherit the GPT-5.6 prefix, breakpoint, or quota-exemption rules.
 
-Astra separately lists implicit and explicit caching on mantle Responses, with rates above.
+Astra separately lists implicit and explicit caching on mantle Responses, with rates above, and implicit
+caching on every runtime API and on mantle Chat Completions (card re-read 2026-12-29).
 Its card does not establish the GPT-5.6 minimum-prefix, breakpoint, or quota-exemption rules below.
 
-Listed as a supported feature on the GPT-5.6 Sol/Terra/Luna model cards and on all five GPT-6 model cards (Astra,
-Sol, Luna, 6.1 Sol, 6.1 Terra — confirmed by the cache-write/cache-read columns in the GPT-6 pricing tables above). The
+Listed as a supported feature on the GPT-5.6 Sol/Terra/Luna model cards and on all six GPT-6 model cards (Astra,
+Sol, Luna, 6.1 Sol, 6.1 Terra, 6.3 Astra — confirmed by the cache-write/cache-read columns in the GPT-6 pricing tables above). The
 GPT-5.5 and GPT-5.4 cards (read 2026-11-06) list **implicit prompt caching on `bedrock-runtime` Responses only**
 (automatic, no request parameters) with a cache-read rate and no cache-write rate; explicit caching is unsupported
 and the mantle feature list carries client-side tool calling in that slot instead. Do not assume caching on
@@ -452,10 +469,17 @@ These are the remaining legitimate reasons to keep a workload on OpenAI's own AP
 | Assistants API with file search, vector stores, code interpreter            | No direct equivalent — see the decision tree in the mapping guide |
 | A model not in the catalog above (GPT-4o, o-series, `*-Pro`, GPT-5/5.1/5.2) | No same-model target; cross-family or upgrade required            |
 
-**Data handling:** these are third-party models under OpenAI terms. Classifier-flagged traffic is retained up to 30
-days for automated abuse detection; retained inputs/outputs are stored and processed by AWS and not shared with
-OpenAI unless the customer opts in. Prompts and completions are not used to train models. Calls run under the
-customer's IAM policies, inside their VPC, logged to CloudTrail, and in-region inference keeps data in-region.
+**Data handling:** OpenAI models on Bedrock run under OpenAI's third-party terms. Classifier-flagged traffic for
+OpenAI models (except the open-weight `gpt-oss` family) is retained up to 30 days for automated abuse detection;
+retained inputs/outputs are stored and processed within the AWS boundary, are **not** shared with OpenAI, and
+prompts/completions are not used to train the models. Calls run under the customer's IAM policies, inside their VPC,
+logged to CloudTrail, and in-region inference keeps data in-region. **ZDR (retention mode `none`) is not the default
+for OpenAI models:** it becomes available only after **OpenAI ZDR** enrollment (preview; per Region/endpoint at org
+scope); **OpenAI Private Safety Processing (PSP)** (preview) instead keeps review inside a customer-managed S3 bucket
+with your own KMS key under the `default` mode; and **GPT-6 Cyber cannot use ZDR at all**. `abuse-detection.html` is
+the authoritative list of which OpenAI models require retention. For the full provider-agnostic retention-mode
+taxonomy and the account/project/Region/endpoint scope, see `ai-security-core.md` § Data-retention posture (ZDR)
+in the skills that vendor that file.
 
 **Codex on Bedrock: the agent, not a model.** OpenAI's Codex coding agent can send its model requests to Bedrock
 with the GPT-5.6 models (Sol, Terra, Luna): runtime CRIS ids such as `us.openai.gpt-5.6-sol`, or the bare mantle id
@@ -499,3 +523,11 @@ This model family is moving fast (two GA waves and a repricing inside 10 weeks).
    (>272K) price tier, implicit prompt caching on runtime Responses, and a GovCloud (US-West) GPT-5.4 rate of
    3.375 · 20.25. Earlier "mantle-only / no CRIS / 272K / no long-context tier" claims for these two models were
    stale and are corrected throughout this file.
+10. **2026-12-17 refresh — GPT-5.4 GovCloud rate re-verified against the price list.** The proprietary OpenAI
+    models are now in the AWS Price List API; the GPT-5.4 GovCloud (US-West) short-context rate reads 3.30 · 0.33 ·
+    19.80 per 1M tokens (service `AmazonBedrock`, region us-gov-west-1, usage types
+    `UGW1-openai.gpt-5.4-mantle-{input,output,cache-read}-tokens-standard`, publication 2026-12-11). The GPT-5.4
+    model card, read the same day, still lists 3.375 · 0.3375 · 20.25 (the figure item 9 recorded on 2026-11-06).
+    The two AWS sources disagree — a live card-vs-price-list conflict, like GPT-5.6 Sol. The price list is
+    authoritative for the billed rate, so the cached GovCloud rate is 3.30 · 0.33 · 19.80; the table above and
+    `bedrock-pricing.json` carry the price-list figure.

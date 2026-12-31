@@ -41,3 +41,4 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |
 | `region/region-availability.md`           | `skills/shared/region/region-availability.md`           |
 | `region/region-availability-catalog.json` | `skills/shared/region/region-availability-catalog.json` |
+| `compliance/compliance-core.md`           | `skills/shared/compliance/compliance-core.md`           |

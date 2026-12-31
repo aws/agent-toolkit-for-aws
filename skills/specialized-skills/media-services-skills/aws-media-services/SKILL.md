@@ -1,7 +1,7 @@
 ---
 name: aws-media-services
-description: "Designs, deploys, reviews, evaluates, audits, and troubleshoots video streaming workflows across AWS media services (MediaConnect, MediaLive, MediaConvert, MediaPackage v2, MediaTailor, CloudFront). Includes per-service validation rules, cross-service workflow patterns for live streaming, linear channels, VOD pipelines, and live-to-VOD, service-specific troubleshooting, best practices assessment, cost optimization, encoder settings, DRM, SCTE-35 ad insertion, epoch locking, CDN cache configuration, and migrating MediaPackage v1 (legacy) channels and origin endpoints to MediaPackage v2."
-version: 2
+description: "Designs, deploys, reviews, evaluates, audits, and troubleshoots video streaming workflows across AWS media services (MediaConnect, MediaLive, MediaConvert, MediaPackage v2, MediaTailor, CloudFront). Includes per-service validation rules, cross-service workflow patterns for live streaming, linear channels, VOD pipelines, and live-to-VOD, service-specific troubleshooting, best practices assessment, cost optimization, encoder settings, DRM, SCTE-35 ad insertion, epoch locking, CDN cache configuration, MediaLive Multiplex (statmux), and migrating MediaPackage v1 (legacy) channels and origin endpoints to MediaPackage v2."
+version: 3
 ---
 
 # AWS Media Services
@@ -28,7 +28,7 @@ If the user mentions ANY AWS media service by name (MediaConnect, MediaLive,
 MediaConvert, MediaPackage, MediaTailor) or related concepts (HLS, DASH, CMAF,
 ABR ladder, SCTE-35, epoch locking, origin shield, CDI, SRT, RTMP, transcode,
 live streaming, VOD pipeline, ad insertion, SSAI, MediaPackage v1 / v1 to v2
-migration), load this skill.
+migration, MediaLive Multiplex, statmux), load this skill.
 
 This file is the orchestrator. It tells you which reference files to load based on
 the user's task. **Do not load all files at once.** Load on demand per the routing
@@ -80,6 +80,7 @@ The rule content is split across:
   profiles, quality tuning, deinterlacing). Loaded for any encoding task.
 - `references/service-rules-mediaconnect.md`
 - `references/service-rules-medialive.md`
+- `references/service-rules-medialive-multiplex.md` — MediaLive Multiplex (statmux, MPTS generation)
 - `references/service-rules-mediaconvert.md`
 - `references/service-rules-mediapackage.md`
 - `references/service-rules-mediatailor.md`
@@ -155,6 +156,7 @@ mandatory first step above).
 | Cost optimization (reserved vs on-demand, channel classes, right-sizing) | `references/workflow-cost-optimization.md` | ALL (cross-cutting) |
 | Subtitles and accessibility (captions, multi-language, auto-captioning) | `references/workflow-subtitles-accessibility.md` | medialive + mediaconvert + encoding |
 | MediaPackage v1 → v2 migration (inventory v1, plan channel groups, translate endpoints, generate/execute) | [`references/workflow-mediapackage-migration.md`](references/workflow-mediapackage-migration.md), which loads the stage files one at a time: [`references/mediapackage-migration-discovery.md`](references/mediapackage-migration-discovery.md), [`references/mediapackage-migration-channel-groups.md`](references/mediapackage-migration-channel-groups.md), [`references/mediapackage-migration-endpoint-config.md`](references/mediapackage-migration-endpoint-config.md), [`references/mediapackage-migration-execution.md`](references/mediapackage-migration-execution.md) | none — self-contained; see the migration exception under the mandatory first step |
+| MediaLive Multiplex (statmux, generating an MPTS for MediaConnect) | `references/workflow-medialive-multiplex.md` | medialive-multiplex + medialive + mediaconnect + encoding |
 
 ### Troubleshooting
 
@@ -166,6 +168,7 @@ loaded from the mandatory first step above. Load only the files needed.
 |--------------|----------------------|--------------------------|
 | MediaConnect flow issues, source connectivity, VPC interfaces, MediaConnect Router | `references/troubleshooting-mediaconnect.md` | mediaconnect |
 | MediaLive channel errors, alerts, encoding, pipeline failover | `references/troubleshooting-medialive.md` | medialive + encoding |
+| MediaLive Multiplex / statmux errors, program dropouts, MPTS delivery | `references/troubleshooting-medialive-multiplex.md` | medialive-multiplex + medialive + mediaconnect + encoding |
 | MediaPackage ingest failures, manifest issues, access denied, issues after a completed v1→v2 migration | `references/troubleshooting-mediapackage.md` | mediapackage |
 | MediaConvert job failures, codec errors, output issues, automation | `references/troubleshooting-mediaconvert.md` | mediaconvert + encoding |
 | MediaTailor ad insertion, ADS issues, SSAI scaling, session management | `references/troubleshooting-mediatailor.md` | mediatailor + medialive + mediapackage + cloudfront |
@@ -215,6 +218,14 @@ its own onboarding and discovery steps.
 
 **Load `references/workflow-discovery-checklist.md`** for the full ordered question
 set whenever building or modifying a workflow.
+
+**When the request already answers the checklist, act.** If the user's message
+gives the values a step needs (names, Region, CIDRs, role, settings) and tells
+you to proceed or not to ask, do not ask again and do not ask for confirmation.
+Skip the questions it answers, validate the plan against the rules, then create,
+change or stop the resources. Ask only for a value the request does not give and
+the rules do not let you choose. This follows the plan-approval rule in
+`references/service-rules-core.md` (Common Agent Mistakes).
 
 ## Plan Validation (before presenting to user)
 

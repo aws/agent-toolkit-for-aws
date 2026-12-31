@@ -1,9 +1,12 @@
 """Exercise the azure-to-aws generated scripts with stub tools, without cloud access.
 
-The scripts exist only as ```bash blocks in the Generate scripts fragment. These tests
-extract the blocks, assemble them the way Generate does, and run them under bash with stub
-`az`, `aws`, `docker`, `psql`, `pg_dump` and friends on PATH. No replication workflow is
-tested because none exists: the `dms` and unsupported-engine cases assert a named HOLD.
+The scripts exist only as ```bash blocks in the Generate scripts fragment. Scripts 02, 03
+and 04 live in their own sub-files (`generate-artifacts-scripts-{data,containers,secrets}.md`)
+that the core file loads conditionally; `azure_scripts_source.read_text()` reads them back in
+place so these tests extract the blocks, assemble them the way Generate does, and run them
+under bash with stub `az`, `aws`, `docker`, `psql`, `pg_dump` and friends on PATH. No
+replication workflow is tested because none exists: the `dms` and unsupported-engine cases
+assert a named HOLD.
 """
 
 from __future__ import annotations
@@ -17,11 +20,14 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import azure_scripts_source  # noqa: E402  (the core file with scripts 02-04 read back in place)
+
 SOURCE = (
     Path(__file__).resolve().parents[1]
     / "skills/azure-to-aws/references/phases/generate/generate-artifacts-scripts.md"
 )
-BLOCKS = re.findall(r"```bash\n(.*?)```", SOURCE.read_text(encoding="utf-8"), re.DOTALL)
+BLOCKS = re.findall(r"```bash\n(.*?)```", azure_scripts_source.read_text(), re.DOTALL)
 
 POSTGRES_ENV = {
     "SOURCE_HOST": "source.postgres.database.azure.com",
@@ -472,7 +478,7 @@ def test_unsupported_engine_hold_names_the_resource_type(runner):
 
 
 def test_fragment_never_emits_replication_flags_or_commands():
-    text = SOURCE.read_text(encoding="utf-8")
+    text = azure_scripts_source.read_text()
     code = "\n".join(BLOCKS)
     assert "--final-sync" not in code
     assert "start-replication-task" not in code and "create-replication-task" not in code
@@ -771,7 +777,7 @@ def test_inventory_requires_generated_names_instead_of_guessing(runner):
 
 # --- fragment text contracts ------------------------------------------------------------
 def fragment_text() -> str:
-    return " ".join(SOURCE.read_text(encoding="utf-8").split())
+    return " ".join(azure_scripts_source.read_text().split())
 
 
 def test_01_checks_only_tools_the_scripts_call_and_lists_engine_tools_per_line():

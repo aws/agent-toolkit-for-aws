@@ -13,6 +13,10 @@ state. `STARTING` ≠ running. Always poll and confirm before proceeding.
 | 3 | `start-channel` (MediaLive) | `State` | `RUNNING` |
 | 4 | Verify playback URL returns valid manifest | — | — |
 
+For a MediaLive Multiplex, start the multiplex before its channels. Starting a
+multiplex restarts channels that are already running. See
+`workflow-medialive-multiplex.md`.
+
 ## Polling pattern
 
 `start-flow` and `start-channel` return immediately while the resource

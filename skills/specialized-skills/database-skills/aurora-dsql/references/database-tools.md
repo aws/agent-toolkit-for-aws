@@ -10,16 +10,17 @@ language-specific [DSQL Connector](https://docs.aws.amazon.com/aurora-dsql/lates
 
 **Use for:** SELECT queries, data exploration, ad-hoc analysis.
 
-**Connect with the scoped (non-admin) auth token:**
+**Connect as a scoped role with `--user <role>` (or as `admin` with `--admin`; the script requires one):**
 
 ```bash
-./scripts/psql-connect.sh --cluster <cluster-id> --command "SELECT * FROM entities LIMIT 10"
+./scripts/psql-connect.sh --cluster <cluster-id> --user <role> --command "SELECT * FROM entities LIMIT 10"
 ```
 
-The wrapper rejects multi-statement input, dollar-quoted strings, and SQL comment markers in
-`--command` (a single trailing semicolon is accepted). For multi-statement scripts (BEGIN/COMMIT
+The wrapper rejects dollar-quoted strings and any `;`, `--` or `/*` in `--command`, even inside
+string literals (a single trailing semicolon is accepted). For multi-statement scripts (BEGIN/COMMIT
 blocks, migration files, GUC experiments), use `--script PATH` instead — it runs a SQL file
-through `psql -f` with `ON_ERROR_STOP=1` and no semicolon guard. In application code, build SQL
+through `psql -f` with `ON_ERROR_STOP=1` and no semicolon guard, and refuses a file that contains
+any backslash (psql would run it as a meta-command). In application code, build SQL
 with [`safe_query.build()`](../scripts/safe_query.py) and execute via your driver.
 
 **Examples:**
@@ -80,23 +81,30 @@ developer's source code. F-string interpolation is the primary SQL-injection vec
 **Examples (driver-side, using `safe_query` to compose the statements):**
 
 ```python
-# Create table with index — TWO transactions, in order
+# Create table with index — TWO transactions, in order. The connector opens
+# connections with autocommit off, so turn it on or every execute() joins one transaction.
+# The connector defaults to sslmode=prefer, which does not verify the server
+# certificate. Pass verify-full with the Amazon Root CA 1 file (download link in
+# language.md); sslrootcert="system" fails with the psycopg binary wheel.
+conn = dsql.connect(host, user=user, autocommit=True,
+                    sslmode="verify-full", sslrootcert="AmazonRootCA1.pem")
 conn.execute("CREATE TABLE IF NOT EXISTS entities (...)")           # tx 1: DDL
 conn.execute("CREATE INDEX ASYNC idx_entities_tenant ON entities(tenant_id)")  # tx 2: DDL
 
 # Insert rows — build each statement with safe_query.
 from safe_query import build, allow, regex, literal, UUID, TENANT_SLUG
 
-with conn.transaction():
-    for row in rows:  # keep each transaction under 3,000 rows
-        sql = build(
-            "INSERT INTO entities (entity_id, tenant_id, name) "
-            "VALUES ({eid}, {tid}, {name})",
-            eid=regex(row["entity_id"], UUID),
-            tid=regex(row["tenant_id"], TENANT_SLUG),
-            name=literal(row["name"]),
-        )
-        conn.execute(sql)
+for i in range(0, len(rows), 500):  # 500–1,000 rows per transaction (input-validation.md Scenario 2)
+    with conn.transaction():
+        for row in rows[i:i + 500]:
+            sql = build(
+                "INSERT INTO entities (entity_id, tenant_id, name) "
+                "VALUES ({eid}, {tid}, {name})",
+                eid=regex(row["entity_id"], UUID),
+                tid=regex(row["tenant_id"], TENANT_SLUG),
+                name=literal(row["name"]),
+            )
+            conn.execute(sql)
 
 # Two-step column migration
 STATUSES = {"active", "archived", "pending"}
@@ -113,7 +121,7 @@ conn.execute(sql)                                                   # tx 2
 **Important Notes:**
 
 - Each ALTER TABLE must be in its own transaction (DSQL limitation)
-- Keep transactions under 3,000 rows and 10 MiB
+- Keep transactions under 3,000 row modifications and 10 MiB
 - For large batch operations, split across multiple transactions
 - **MUST** build every statement with [`safe_query.build()`](../scripts/safe_query.py) when any
   value is not a developer-controlled literal.

@@ -12,7 +12,7 @@ description: >-
   monitored service, ServiceEvents, CI/CD metadata, Terraform. For using what is set up - queries,
   dashboards, alarms, Omni alerts, X-Ray, synthetics, Dynamic Instrumentation, AI agent evaluation,
   detecting Omni vs classic - use aws-observability.
-version: 9
+version: 10
 ---
 
 # Setting Up CloudWatch Observability

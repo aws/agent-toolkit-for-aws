@@ -226,6 +226,50 @@ def test_cost_priority_on_runtime_selects_haiku_5_5_via_profile():
     assert geo["invocation_model_id"] == "us.anthropic.claude-haiku-5-5"
 
 
+@pytest.mark.parametrize("region", ["ap-south-1", "ap-south-2"])
+def test_india_geo_residency_selects_the_haiku_5_5_india_profile(region):
+    # India Geo CRIS keeps Haiku 5.5 requests in Mumbai and Hyderabad (2026-12 announcement).
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "geo_required", "cris_geography": "in"}))
+    inp["region"] = region
+    jsonschema.validate(inp, _schema("model-recommendation-input.json"))
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] == "in.anthropic.claude-haiku-5-5"
+
+
+def test_in_region_required_resolves_haiku_5_5_bare_id_in_london():
+    # The Haiku 5.5 card lists bedrock-runtime In-Region with the bare id in eu-west-2 only.
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "in_region_required"}))
+    inp["region"] = "eu-west-2"
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] == "anthropic.claude-haiku-5-5"
+    assert rec["model_identity"]["requires_cris"] is False
+    assert "inference_profile_unresolved" not in _codes(rec["blocks"])
+
+
+def test_in_region_required_outside_london_leaves_haiku_5_5_unresolved():
+    # Every other Region is In-Region "No" on the card, so the bare id must not be offered there.
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "in_region_required"}))
+    inp["region"] = "eu-west-1"
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] is None
+    assert "inference_profile_unresolved" in _codes(rec["blocks"])
+
+
+def test_haiku_5_5_outside_london_still_needs_a_profile():
+    model = model_recommendation.load_catalog()["models"]["claude_haiku_5_5"]
+    resolved = anthropic_model_recommendation._resolve_invocation_model_id(
+        "anthropic.claude-haiku-5-5", True, {"data_residency": "geo_required", "cris_geography": "eu"},
+        model, "eu-west-1"
+    )
+    assert resolved == "eu.anthropic.claude-haiku-5-5"
+
+
 def test_govcloud_runtime_does_not_receive_a_global_haiku_profile():
     # Global profiles are unavailable in GovCloud; the us. Geo profile covers us-gov-* source Regions.
     inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"], "data_residency": "global_allowed"}))
@@ -513,18 +557,31 @@ def test_context_and_output_limits_filter_candidates():
     assert all(option["model_key"] != "claude_haiku_4_5" for option in mantle["alternatives"])
 
 
-def test_thinking_requirement_filters_haiku():
-    # Default path is bedrock-runtime: Haiku 5.5 has extended_thinking and is the cost tier;
-    # Haiku 4.5 has no extended_thinking and is excluded.
+def test_thinking_requirement_keeps_haiku_4_5_eligible():
+    # Default path is bedrock-runtime: Haiku 5.5 has extended_thinking and is the cost tier.
+    # The Haiku 4.5 card lists "Reasoning: Supported" (re-read 2026-12-29), so Haiku 4.5 stays
+    # an alternative instead of being filtered out.
     rec = _recommend(_workload(requirements={"priority": "cost", "thinking_enabled": True}))
     assert rec["api_path"].startswith("runtime_")
     assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
-    assert all(option["model_key"] != "claude_haiku_4_5" for option in rec["alternatives"])
-    # On Mantle in us-east-1 Haiku 5.5 is not served and Haiku 4.5 has no extended_thinking,
-    # so thinking_enabled lands on Sonnet 5; the Haiku 4.5 exclusion is the real check.
+    assert "claude_haiku_4_5" in [option["model_key"] for option in rec["alternatives"]]
+    # On Mantle in us-east-1 Haiku 5.5 is not served, so the cost order lands on Haiku 4.5.
     mantle = _recommend(
         _workload(requirements={"priority": "cost", "thinking_enabled": True, "mantle_selector": "workspaces"})
     )
+    assert mantle["api_path"] == "mantle_messages"
+    assert mantle["model_identity"]["model_key"] == "claude_haiku_4_5"
+
+
+def test_thinking_requirement_filters_a_model_without_reasoning_evidence():
+    # The filter itself: with Haiku 4.5's reasoning evidence removed, thinking_enabled on Mantle
+    # skips it and lands on Sonnet 5.
+    catalog = copy.deepcopy(model_recommendation.load_catalog())
+    haiku = catalog["models"]["claude_haiku_4_5"]
+    haiku["capabilities"] = [c for c in haiku["capabilities"] if c != "extended_thinking"]
+    data = _input(_workload(requirements={"priority": "cost", "thinking_enabled": True,
+                                          "mantle_selector": "workspaces"}))
+    mantle = model_recommendation.recommend(data, catalog=catalog)["workloads"]["support-agent"]
     assert mantle["api_path"] == "mantle_messages"
     assert mantle["model_identity"]["model_key"] == "claude_sonnet_5"
     assert all(option["model_key"] != "claude_haiku_4_5" for option in mantle["alternatives"])
@@ -823,7 +880,7 @@ def test_input_and_output_match_schemas():
 def test_catalog_records_path_specific_ids_and_limits():
     catalog = model_recommendation.load_catalog()
 
-    assert catalog["verified_at"] == "2026-11-10"
+    assert catalog["verified_at"] == "2026-12-29"
     assert catalog["models"]["claude_haiku_5_5"]["paths"]["mantle_messages"]["model_id"] == "anthropic.claude-haiku-5-5"
     assert catalog["models"]["claude_haiku_5_5"]["paths"]["runtime_converse"]["requires_cris"] is True
     assert catalog["models"]["claude_haiku_5_5"]["context_window"] == 1000000

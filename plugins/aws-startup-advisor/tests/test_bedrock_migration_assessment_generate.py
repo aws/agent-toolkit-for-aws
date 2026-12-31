@@ -1076,11 +1076,13 @@ def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT, guardrail_arn=guardrail)["Statement"]}
-    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"StringEquals": {"bedrock:GuardrailIdentifier": guardrail}}
-    # Explicit Deny on the same actions/resource with StringNotEquals: the pinned guardrail
+    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"ArnLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
+    # Explicit Deny on the same actions/resource with ArnNotLike: the pinned guardrail
     # cannot be bypassed even by another bedrock:InvokeModel grant (guardrails-permissions-id.html).
+    # ArnLike/ArnNotLike (not StringEquals/StringNotEquals) so the condition matches the DRAFT
+    # guardrail ARN and any published version, not the DRAFT version only.
     deny = statements["BedrockInvokeModelDenyWithoutGuardrail"]
-    assert deny["Effect"] == "Deny" and deny["Condition"] == {"StringNotEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert deny["Effect"] == "Deny" and deny["Condition"] == {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
     assert deny["Resource"] == statements["BedrockInvokeModelScoped"]["Resource"]
     assert deny["Action"] == ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     assert statements["BedrockApplyGuardrail"]["Resource"] == [guardrail]
@@ -1090,7 +1092,7 @@ def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
 def test_guardrail_leaves_an_unconditionable_target_out_of_the_condition() -> None:
     # A Converse target (guardrail-capable) and a chat_completions GPT target (the condition
     # cannot reach the /openai/v1 surface) under one guardrail: the first is pinned with the
-    # StringEquals Allow + StringNotEquals Deny, the second gets an unconditioned Allow so it
+    # ArnLike Allow + ArnNotLike Deny, the second gets an unconditioned Allow so it
     # is not denied, and both reference the guardrail only in the conditioned/apply statements.
     haiku = "us.anthropic.claude-haiku-5-5"
     gpt = "us.openai.gpt-5.6-terra"
@@ -1122,7 +1124,7 @@ def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     guardrail = "arn:aws:bedrock:us-east-1:ACCOUNT_ID:guardrail/GUARDRAIL_ID"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", "ACCOUNT_ID", guardrail_arn=guardrail)["Statement"]}
-    assert statements["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"] == guardrail
+    assert statements["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"] == f"{guardrail}*"
 
 
 def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
@@ -1149,7 +1151,7 @@ def test_guardrail_on_a_mantle_only_plan_fails_closed() -> None:
 
 def test_a_foundation_model_arn_shared_by_a_native_and_a_compat_route_stays_out_of_the_deny() -> None:
     # F7: us.<model> on Converse (conditionable) and global.<model> on Anthropic-messages (not) strip
-    # to one shared foundation-model ARN. That ARN must NOT be in the StringNotEquals Deny — the compat
+    # to one shared foundation-model ARN. That ARN must NOT be in the ArnNotLike Deny — the compat
     # route carries no guardrail and the Deny would refuse it — so it is allowed unconditioned, while the
     # Converse route stays guardrail-enforced through its own (unshared) inference-profile ARN.
     region, guardrail = "us-east-1", f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/gr1"
@@ -1164,7 +1166,22 @@ def test_a_foundation_model_arn_shared_by_a_native_and_a_compat_route_stays_out_
     assert fm in sids["BedrockInvokeModelUnguarded"]["Resource"]  # compat route allowed without a guardrail
     # the Converse route is still fail-closed through its own inference-profile ARN
     assert conv_profile in sids["BedrockInvokeModelScoped"]["Resource"] and conv_profile in deny["Resource"]
-    assert deny["Condition"] == {"StringNotEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert deny["Condition"] == {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
+
+
+def test_a_bare_guarded_id_sharing_its_only_arn_with_an_unguarded_profile_fails_closed() -> None:
+    # A bare model id (no profile of its own) resolves to exactly one resource: its base
+    # ARN. If an unguarded profile of that same base model grants that ARN unconditionally,
+    # IAM cannot also require the guardrail on it through the guarded route — raise instead
+    # of silently emitting a policy that leaves the guarded id unenforced.
+    guarded_bare_id = "anthropic.claude-haiku-5-5"
+    unguarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/global.anthropic.claude-haiku-5-5"
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    with pytest.raises(ValueError, match="guarded.*unguarded"):
+        SHARED_IAM.generate_policy(
+            [guarded_bare_id, unguarded_arn], "us-east-1", ACCOUNT,
+            target_apis={guarded_bare_id: "converse", unguarded_arn: "messages"},
+            guardrail_arn=guardrail)
 
 
 # --------------------------------------------------------------------------- guardrail renderer
@@ -1182,8 +1199,8 @@ def test_compliance_run_creates_a_guardrail_and_pins_it_in_the_policy(tmp_path: 
     assert plan["guardrail"] and plan["guardrail"]["regimes"] == ["hipaa"]
     sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
     # the Converse route is guardrail-capable, so its InvokeModel/Converse is pinned to the
-    # guardrail (StringEquals) and an explicit StringNotEquals Deny covers the same resources.
-    assert sids["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID")
+    # guardrail (ArnLike) and an explicit ArnNotLike Deny covers the same resources.
+    assert sids["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID*")
     deny = sids["BedrockInvokeModelDenyWithoutGuardrail"]
     assert deny["Effect"] == "Deny" and deny["Resource"] == sids["BedrockInvokeModelScoped"]["Resource"]
     assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
@@ -1353,6 +1370,93 @@ def test_a_native_route_is_pinned_through_its_own_profile_arn_even_when_the_base
     assert GEN._route_sends_guardrail(conv, guardrail) and GEN._route_pinned(conv, conditioned, region)
     assert "_guardrail_id()" in GEN.render_route(conv, guardrail)
     assert not GEN._route_sends_guardrail(msg, guardrail) and not GEN._route_pinned(msg, conditioned, region)
+
+
+# --------------------------------------------------------------------------- EU AI Act regime (B2)
+
+def _regime_run(tmp_path: Path, tier: str, applies: bool, residency: bool = False) -> Path:
+    run = _run(tmp_path, "bma-generate-same-model")
+
+    def set_regime(d):
+        d.setdefault("design_constraints", {})["ai_regime"] = {
+            "value": {"eu_ai_act_tier": tier, "applies": applies}, "chosen_by": "user", "question_id": "AQ1"}
+    _edit(run / "preferences.json", set_regime)
+    if residency:  # a high-risk cross-region profile carries the B3 residency warning the design gate requires
+        warning = {"service": "bedrock-runtime", "target_region": "us-east-1",
+                   "nearest_available": "bedrock-runtime us-east-1 (single-Region profile)",
+                   "impact": "a cross-region inference profile routes data out of the chosen Region; use an in-Region / "
+                             "single-Region profile to keep data residency for the EU AI Act"}
+        _edit(run / "aws-design-ai.json", lambda d: d["regional_warnings"].append(warning))
+    return run
+
+
+def test_high_risk_plan_adds_the_system_card_and_the_act_disclosures(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_regime_run(tmp_path, "high_risk", True, residency=True))
+    assert plan["ai_regime"] == {"eu_ai_act_tier": "high_risk", "applies": True, "high_risk": True}
+    assert GEN.SYSTEM_CARD in plan["manifest"]["agent"]
+    assert sum("EU AI Act high-risk" in d for d in plan["disclosures"]) == 3
+    assert any("Art. 43" in d and "conformity-assessment partner" in d for d in plan["disclosures"])
+
+
+def test_limited_risk_plan_discloses_transparency_without_a_system_card(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_regime_run(tmp_path, "limited", True))
+    assert plan["ai_regime"] == {"eu_ai_act_tier": "limited", "applies": True, "high_risk": False}
+    assert GEN.SYSTEM_CARD not in plan["manifest"]["agent"]
+    assert any("limited-risk" in d and "Art. 50" in d for d in plan["disclosures"])
+
+
+def test_a_minimal_or_absent_regime_adds_no_act_obligation(tmp_path: Path) -> None:
+    plain = GEN.build_plan(_run(tmp_path / "plain", "bma-generate-same-model"))  # no wrapper at all
+    assert plain["ai_regime"] == {"eu_ai_act_tier": "none", "applies": False, "high_risk": False}
+    assert GEN.SYSTEM_CARD not in plain["manifest"]["agent"]
+    assert not any("EU AI Act" in d for d in plain["disclosures"])
+    minimal = GEN.build_plan(_regime_run(tmp_path / "minimal", "minimal", False))
+    assert not any("EU AI Act" in d for d in minimal["disclosures"])
+
+
+_CARD = ("# AI system card\n\nModel: {model}\n\nIntended use: internal summarization of product text.\n"
+         "Data: product copy, no PII.\nLimitations: may hallucinate; English-focused.\n"
+         "Human oversight: a named reviewer can interpret, override and halt the system.\n"
+         "Guardrail: a Bedrock Guardrail is attached on every call; invocation logging is on.\n")
+
+
+def test_check_requires_a_complete_system_card_on_a_high_risk_run(tmp_path: Path) -> None:
+    run = _regime_run(tmp_path, "high_risk", True, residency=True)
+    plan = GEN.build_plan(run)
+    gen = json.loads((run / "generation-ai.json").read_text())
+    model = plan["routes"][0]["aws_model_id"]
+    # keep the fixture's agent files, re-scaffold, then vary only the system card
+    agent = {name: (run / "ai-migration" / name).read_text() for name in GEN.AGENT_FILES}
+    GEN.scaffold(run, plan)
+    for name, text in agent.items():
+        (run / "ai-migration" / name).write_text(text)
+    card = run / GEN.SYSTEM_CARD
+    # 1) a high-risk plan expects the card; absent -> artifact_missing
+    assert "artifact_missing" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
+    # 2) a complete card -> ok
+    card.write_text(_CARD.format(model=model))
+    assert GEN.check_generation(gen, plan, run)["ok"], GEN.check_generation(gen, plan, run)
+    # 3) a required section dropped -> system_card_incomplete
+    card.write_text(_CARD.format(model=model).replace(
+        "Human oversight: a named reviewer can interpret, override and halt the system.\n", ""))
+    assert "system_card_incomplete" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
+    # 4) the model id not named -> system_card_incomplete
+    card.write_text(_CARD.format(model="some-other-model"))
+    assert "system_card_incomplete" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
+
+
+def test_the_per_principal_budget_disclosure_is_always_present(tmp_path: Path) -> None:
+    # ai-security-core.md row 11 (OWASP LLM10) is recommended on every workload and free, so it is
+    # emitted ungated and reaches the README on every run.
+    plan = GEN.build_plan(_run(tmp_path, "bma-generate-same-model"))
+    assert any("per principal" in d and "LLM10" in d for d in plan["disclosures"])
+
+
+def test_high_risk_logging_disclosure_is_a_user_step_without_a_posture(tmp_path: Path) -> None:
+    # The fixture's Q1.5 is none, so no logging posture is set up and enabling it is a user step —
+    # not an extension of a destination that does not exist.
+    plan = GEN.build_plan(_regime_run(tmp_path, "high_risk", True, residency=True))
+    assert any("enable Bedrock model-invocation logging" in d for d in plan["disclosures"])
 
 
 def test_billing_reads_the_model_inside_a_profile_arn() -> None:

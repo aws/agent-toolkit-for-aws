@@ -65,7 +65,8 @@ _INTERPRETER_INLINE_RE = re.compile(
 )
 
 # Shell compound operators that indicate the command has multiple parts.
-_COMPOUND_OPERATORS_RE = re.compile(r'[;&|`]|\$\(')
+# A newline separates commands just like `;`.
+_COMPOUND_OPERATORS_RE = re.compile(r'[;&|`\r\n]|\$\(')
 
 
 def _normalize_op(operation):
