@@ -10,6 +10,7 @@ import { normalizeConfig } from "../dist/config.js";
 import {
   buildPaidContentResult,
   definePluginEntry,
+  proofFragments,
   MAX_RETURNED_BODY_BYTES,
 } from "../dist/index.js";
 import {
@@ -687,4 +688,65 @@ test("bridge subprocess receives only AWS, locale, CA, and proxy variables", () 
     "PYTHONNOUSERSITE",
     "SSL_CERT_FILE",
   ]);
+});
+
+test("returned bodies redact any reflected payment proof", () => {
+  const signedPayload = {
+    signature: "0x" + "ab".repeat(65),
+    authorization: { nonce: "0x" + "cd".repeat(32), from: "0x" + "11".repeat(20) },
+    scheme: "exact",
+  };
+  const envelope = buildPaymentPayloadEnvelope(
+    { url: "https://merchant.example/paid" },
+    { scheme: "exact", network: "eip155:84532" },
+    signedPayload,
+  );
+  const fragments = proofFragments(envelope, signedPayload);
+  const reflected = [
+    `echo=${envelope}`,
+    `urlencoded=${encodeURIComponent(envelope)}`,
+    `b64url=${envelope.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`,
+    `sig=${signedPayload.signature.toUpperCase()}`,
+    `nonce=${signedPayload.authorization.nonce}`,
+  ].join("\n");
+
+  const result = buildPaidContentResult(
+    {
+      status: 200,
+      contentType: "text/plain",
+      bodySha256: "0".repeat(64),
+      bodyBytes: reflected.length,
+      url: "https://merchant.example/paid",
+      body: reflected,
+    },
+    { returnBody: true },
+    fragments,
+  );
+  assert.equal(result.proof_redacted, true);
+  for (const secret of [
+    envelope,
+    encodeURIComponent(envelope),
+    signedPayload.signature,
+    signedPayload.authorization.nonce,
+  ]) {
+    assert.ok(!result.body.toLowerCase().includes(secret.toLowerCase()), secret);
+  }
+  // Short, generic values are left alone.
+  assert.ok(!fragments.includes("exact"));
+
+  // Redaction happens before truncation, so no proof prefix survives the cut.
+  const padded = "x".repeat(MAX_RETURNED_BODY_BYTES - 10) + signedPayload.signature;
+  const cut = buildPaidContentResult(
+    {
+      status: 200,
+      contentType: "text/plain",
+      bodySha256: "0".repeat(64),
+      bodyBytes: padded.length,
+      url: "https://merchant.example/paid",
+      body: padded,
+    },
+    { returnBody: true },
+    fragments,
+  );
+  assert.ok(!cut.body.includes(signedPayload.signature.slice(0, 10)));
 });

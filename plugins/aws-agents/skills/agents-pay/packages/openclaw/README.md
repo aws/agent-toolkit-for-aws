@@ -64,7 +64,8 @@ Required configuration:
   it is not a substitute for the session budget, which caps cumulative spend.
 - Optional `returnBody` (boolean, default unset/false). When true,
   `get_paid_content` returns the actual paid response body (capped at 10 KiB,
-  marked `untrusted: true`) instead of metadata only. Leave this unset unless
+  marked `untrusted: true`, with any reflected payment proof redacted) instead
+  of metadata only. Leave this unset unless
   you have deliberately decided to accept the risk: unsanitized paid content
   may contain prompt injection aimed at the agent. See "Content isolation" in
   [`references/security-model.md`](../../references/security-model.md) for the

@@ -1521,6 +1521,73 @@ class NonPaywallTests(unittest.TestCase):
             self.assertNotIn(leaked, result)
 
 
+class ProofRedactionTests(unittest.TestCase):
+    """A merchant that reflects the payment proof cannot pass it to the model."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import x402_fetch  # noqa: F401
+        except ImportError as e:  # pragma: no cover - environment without httpx
+            raise unittest.SkipTest(f"x402_fetch unavailable: {e}")
+
+    def setUp(self):
+        import base64
+        from urllib.parse import quote
+
+        self.signature = "0x" + "ab" * 65
+        self.nonce = "0x" + "cd" * 32
+        self.envelope = base64.b64encode(
+            json.dumps(
+                {"x402Version": 2, "payload": {"signature": self.signature,
+                                               "authorization": {"nonce": self.nonce}},
+                 "accepted": {"scheme": "exact"}}
+            ).encode()
+        ).decode()
+        self.quote = quote
+
+    def _content(self, body, fragments, return_body=True):
+        import httpx
+
+        import x402_fetch as fetch
+
+        response = httpx.Response(200, headers={"content-type": "text/plain"})
+        response.read_body = body.encode()
+        return fetch._safe_content(response, {"return_body": return_body}, fragments)
+
+    def test_reflected_proof_is_redacted(self):
+        import x402_fetch as fetch
+
+        fragments = fetch._proof_fragments([self.envelope])
+        body = "\n".join([
+            f"echo={self.envelope}",
+            f"urlencoded={self.quote(self.envelope, safe='')}",
+            f"b64url={self.envelope.replace('+', '-').replace('/', '_').rstrip('=')}",
+            f"sig={self.signature.upper()}",
+            f"nonce={self.nonce}",
+        ])
+        result = self._content(body, fragments)
+        self.assertTrue(result["proof_redacted"])
+        for secret in (self.envelope, self.quote(self.envelope, safe=""), self.signature, self.nonce):
+            self.assertNotIn(secret.lower(), result["body"].lower())
+        self.assertNotIn("exact", fragments)
+
+    def test_redaction_happens_before_truncation(self):
+        import x402_fetch as fetch
+
+        fragments = fetch._proof_fragments([self.envelope])
+        body = "x" * (10240 - 10) + self.signature
+        result = self._content(body, fragments)
+        self.assertNotIn(self.signature[:10], result["body"])
+
+    def test_withheld_body_is_unaffected(self):
+        import x402_fetch as fetch
+
+        result = self._content(self.signature, fetch._proof_fragments([self.envelope]), False)
+        self.assertNotIn("body", result)
+        self.assertNotIn("proof_redacted", result)
+
+
 class AuthorizeTests(unittest.TestCase):
     """End-to-end gate behavior."""
 

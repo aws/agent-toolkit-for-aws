@@ -42,6 +42,51 @@ export const MAX_RETURNED_BODY_BYTES = 10240;
  * references/security-model.md ("Publisher content isolation"): unsanitized
  * paid content may carry prompt injection.
  */
+/** Fragments shorter than this are too generic to redact meaningfully. */
+const MIN_PROOF_FRAGMENT = 16;
+
+/**
+ * Collect every string a merchant could reflect back from the payment proof:
+ * the header envelope, each string leaf of the signed payload, and their
+ * URL-encoded and base64url forms. Longest first so nested fragments cannot
+ * leave a tail behind.
+ */
+export function proofFragments(...sources: unknown[]): string[] {
+  const fragments = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (value.length >= MIN_PROOF_FRAGMENT) fragments.add(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(walk);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(walk);
+    }
+  };
+  sources.forEach(walk);
+  for (const fragment of [...fragments]) {
+    fragments.add(encodeURIComponent(fragment));
+    fragments.add(
+      fragment.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+    );
+  }
+  return [...fragments].sort((a, b) => b.length - a.length);
+}
+
+function redactProof(
+  text: string,
+  fragments: string[],
+): { text: string; redacted: boolean } {
+  let redacted = false;
+  for (const fragment of fragments) {
+    const escaped = fragment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(escaped, "gi");
+    const next = text.replace(pattern, "[redacted]");
+    if (next !== text) redacted = true;
+    text = next;
+  }
+  return { text, redacted };
+}
+
 export function buildPaidContentResult(
   result: {
     status: number;
@@ -52,6 +97,7 @@ export function buildPaidContentResult(
     body: string;
   },
   config: Pick<X402Config, "returnBody">,
+  fragments: string[] = [],
 ): Record<string, unknown> {
   const response: Record<string, unknown> = {
     paid: result.status >= 200 && result.status < 300,
@@ -65,11 +111,14 @@ export function buildPaidContentResult(
   };
 
   if (config.returnBody === true) {
-    const truncated = result.body.length > MAX_RETURNED_BODY_BYTES;
+    // Redact before truncating so a reflected proof cannot survive as a
+    // prefix cut off at the size cap.
+    const { text, redacted } = redactProof(result.body, fragments);
     response.content_returned = true;
-    response.body = result.body.slice(0, MAX_RETURNED_BODY_BYTES);
-    response.truncated = truncated;
+    response.body = text.slice(0, MAX_RETURNED_BODY_BYTES);
+    response.truncated = text.length > MAX_RETURNED_BODY_BYTES;
     response.untrusted = true;
+    if (redacted) response.proof_redacted = true;
   }
 
   return response;
@@ -114,7 +163,11 @@ async function paidFetch(url: string): Promise<Record<string, unknown>> {
         };
       }
 
-      return buildPaidContentResult(result, config);
+      return buildPaidContentResult(
+        result,
+        config,
+        proofFragments(signature, payment.signedPayload),
+      );
     } finally {
       signature = "";
       clearObject(payment.signedPayload);

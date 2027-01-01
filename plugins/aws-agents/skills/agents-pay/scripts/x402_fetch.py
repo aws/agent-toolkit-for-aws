@@ -62,6 +62,7 @@ compromised agent cannot mint budget or create payment resources.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -71,7 +72,7 @@ import socket
 import ssl
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -307,7 +308,58 @@ def sanitize_content_type(value: str | None) -> str:
     return media_type if _MEDIA_TYPE.fullmatch(media_type) else "unknown"
 
 
-def _safe_content(response: httpx.Response, policy: dict | None = None) -> dict[str, Any]:
+#: Proof fragments shorter than this are too generic to redact meaningfully
+#: (chain ids, scheme names) and would only mangle unrelated content.
+_MIN_PROOF_FRAGMENT = 16
+
+
+def _proof_fragments(header_values: list[str]) -> list[str]:
+    """Collect every string a merchant could reflect back from the payment proof.
+
+    Covers the raw header value (base64 envelope) and, when it decodes, each
+    string leaf inside it (signature, authorization nonce, and so on).
+    """
+    fragments: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            if len(value) >= _MIN_PROOF_FRAGMENT:
+                fragments.add(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    for header_value in header_values:
+        walk(header_value)
+        try:
+            walk(json.loads(base64.b64decode(header_value, validate=True)))
+        except (ValueError, TypeError):
+            pass
+    # Common re-encodings a merchant might echo: URL-encoded and base64url.
+    for fragment in list(fragments):
+        fragments.add(quote(fragment, safe=""))
+        fragments.add(fragment.replace("+", "-").replace("/", "_").rstrip("="))
+    # Longest first, so a fragment contained in a longer one cannot leave a tail.
+    return sorted(fragments, key=len, reverse=True)
+
+
+def _redact_proof(text: str, fragments: list[str]) -> tuple[str, bool]:
+    redacted = False
+    for fragment in fragments:
+        pattern = re.compile(re.escape(fragment), re.IGNORECASE)
+        text, count = pattern.subn("[redacted]", text)
+        redacted = redacted or count > 0
+    return text, redacted
+
+
+def _safe_content(
+    response: httpx.Response,
+    policy: dict | None = None,
+    proof_fragments: list[str] | None = None,
+) -> dict[str, Any]:
     """Return metadata about paid content; optionally return the body.
 
     By default, paid publisher content is withheld from model context as a
@@ -325,10 +377,17 @@ def _safe_content(response: httpx.Response, policy: dict | None = None) -> dict[
     }
     return_body = (policy or {}).get("return_body") is True
     if return_body:
+        # Redact before truncating, so a proof can never survive as a prefix
+        # cut off at the size cap.
+        text, redacted = _redact_proof(
+            raw.decode("utf-8", errors="replace"), proof_fragments or []
+        )
         result["body_returned"] = True
-        result["body"] = raw.decode("utf-8", errors="replace")[:10240]
-        result["truncated"] = len(raw) > 10240
+        result["body"] = text[:10240]
+        result["truncated"] = len(text) > 10240
         result["untrusted"] = True
+        if redacted:
+            result["proof_redacted"] = True
     else:
         result["body_returned"] = False
         result["note"] = (
@@ -710,6 +769,9 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
         # authorization/nonce. A retry either settles the not-yet-settled payment or,
         # if it had already settled, reverts on-chain. It cannot charge twice.
         paid_response = None
+        # Strings from the proof, kept only so a merchant that reflects the proof
+        # in its response cannot pass it into model-visible output. Cleared below.
+        proof_values: list[str] = []
         for attempt in range(1, MAX_PAYMENT_ATTEMPTS + 1):
             # The proof lives only in this local variable, for the length of one
             # request. It is never returned to the caller and never logged. The
@@ -732,6 +794,7 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
                     # Defensive: the SDK contract is a {header: value} mapping. Bail
                     # out rather than passing an unknown shape to the HTTP layer.
                     raise PaymentBlocked("Payment header generation returned an unexpected shape.")
+                proof_values.extend(v for v in payment_header.values() if isinstance(v, str))
                 paid_response = _get(url, headers=payment_header, method=method)
             finally:
                 if isinstance(payment_header, dict):
@@ -740,6 +803,9 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
 
             if paid_response.status_code != 402:
                 break  # 2xx, or a non-transient error worth surfacing as-is
+
+        fragments = _proof_fragments(proof_values)
+        proof_values.clear()
 
         if paid_response is not None and paid_response.status_code == 402:
             return json.dumps(
@@ -767,7 +833,7 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
                     "network": decision["accept"]["network"],
                     "resource": f"{decision['origin']}{urlparse(url).path}",
                 },
-                **_safe_content(paid_response, policy),
+                **_safe_content(paid_response, policy, fragments),
             }
         )
 
