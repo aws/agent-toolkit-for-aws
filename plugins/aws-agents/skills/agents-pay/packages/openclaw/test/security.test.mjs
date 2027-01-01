@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import http from "node:http";
 import assert from "node:assert/strict";
 import { access, readFile, readdir } from "node:fs/promises";
@@ -6,7 +7,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { deriveClientToken } from "../dist/payments.js";
-import { bridgeEnvironment, parseBridgeResponse } from "../dist/bridge.js";
+import {
+  bridgeEnvironment,
+  bridgeSpawnOptions,
+  parseBridgeResponse,
+  terminateBridge,
+} from "../dist/bridge.js";
 import { normalizeConfig } from "../dist/config.js";
 import {
   buildPaidContentResult,
@@ -855,3 +861,51 @@ test("hardenedGet never drains a response after settling", async () => {
   const source = await readFile(new URL("../src/x402.ts", import.meta.url), "utf8");
   assert.ok(!source.includes("response.resume()"));
 });
+
+test(
+  "bridge teardown also kills processes the helper started",
+  { skip: process.platform !== "linux" },
+  async () => {
+    const script = [
+      "import os, sys, time",
+      "pid = os.fork()",
+      "if pid == 0:",
+      "    time.sleep(300)",
+      "    os._exit(0)",
+      "print(pid, flush=True)",
+      "time.sleep(300)",
+    ].join("\n");
+    const child = spawn("python3", ["-c", script], bridgeSpawnOptions(process.cwd(), process.env));
+    const grandchild = await new Promise((resolve, reject) => {
+      child.stdout.once("data", (chunk) => resolve(Number(String(chunk).trim())));
+      child.once("error", reject);
+    });
+    assert.ok(grandchild > 0);
+
+    terminateBridge(child);
+    // A surviving grandchild holds stdout open, so "close" would never fire.
+    const closed = await Promise.race([
+      new Promise((resolve) => child.once("close", () => resolve(true))),
+      new Promise((resolve) => setTimeout(() => resolve(false), 2_000)),
+    ]);
+    if (!closed) {
+      try {
+        process.kill(grandchild, "SIGKILL");
+      } catch {}
+      assert.fail(`grandchild ${grandchild} survived teardown and held the pipe open`);
+    }
+
+    const alive = async () => {
+      try {
+        const stat = await readFile(`/proc/${grandchild}/stat`, "utf8");
+        return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 20 && (await alive()); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(await alive(), false, `grandchild ${grandchild} survived teardown`);
+  },
+);

@@ -1,4 +1,9 @@
-import { spawn } from "node:child_process";
+import {
+  spawn,
+  type ChildProcess,
+  type SpawnOptionsWithStdioTuple,
+  type StdioPipe,
+} from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -115,6 +120,46 @@ export function bridgeEnvironment(
   return env;
 }
 
+const USE_PROCESS_GROUP = process.platform !== "win32";
+
+/**
+ * Spawn options for the bridge. On POSIX the helper leads its own process
+ * group so teardown can signal the whole group, not just the direct child.
+ */
+export function bridgeSpawnOptions(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> {
+  return {
+    cwd,
+    env: bridgeEnvironment(env),
+    shell: false,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    detached: USE_PROCESS_GROUP,
+  };
+}
+
+/**
+ * Kill the bridge and any process it started. Signalling the process group
+ * means a subprocess forked by the helper cannot outlive the tool call.
+ */
+export function terminateBridge(child: Pick<ChildProcess, "pid" | "kill">): void {
+  if (USE_PROCESS_GROUP && child.pid) {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // Group already gone (ESRCH); fall through to the direct child.
+    }
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch {
+    // Already exited.
+  }
+}
+
 export async function invokeAgentCoreBridge(
   request: BridgeRequest,
 ): Promise<Record<string, unknown>> {
@@ -129,13 +174,11 @@ export async function invokeAgentCoreBridge(
   ]);
 
   return new Promise((resolve, reject) => {
-    const child = spawn(pythonPath, [bridgePath], {
-      cwd: packageRoot,
-      env: bridgeEnvironment(process.env),
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
+    const child = spawn(
+      pythonPath,
+      [bridgePath],
+      bridgeSpawnOptions(packageRoot, process.env),
+    );
     const stdout: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
@@ -150,7 +193,7 @@ export async function invokeAgentCoreBridge(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      child.kill("SIGKILL");
+      terminateBridge(child);
       clearStdout();
       reject(new Error(message));
     };
@@ -180,6 +223,8 @@ export async function invokeAgentCoreBridge(
       finishWithError("AgentCore bridge input failed");
     });
     child.on("close", (code) => {
+      // Reap anything the helper left behind, even on a clean exit.
+      terminateBridge(child);
       if (settled) return;
       settled = true;
       clearTimeout(timer);
