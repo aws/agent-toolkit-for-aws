@@ -39,7 +39,7 @@ export const MAX_RETURNED_BODY_BYTES = 10240;
  * Default/absent `config.returnBody` preserves the original behavior exactly:
  * metadata + hash only, never the paid body. Opt-in (`returnBody: true`)
  * additionally returns the body (capped, marked untrusted) — see
- * references/security-model.md ("Publisher content isolation"): unsanitized
+ * references/security-model.md ("Returning paid content is a deliberate opt-in"): unsanitized
  * paid content may carry prompt injection.
  */
 /** Fragments shorter than this are too generic to redact meaningfully. */

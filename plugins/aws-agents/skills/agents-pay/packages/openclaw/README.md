@@ -65,11 +65,11 @@ Required configuration:
 - Optional `returnBody` (boolean, default unset/false). When true,
   `get_paid_content` returns the actual paid response body (capped at 10 KiB,
   marked `untrusted: true`, with any reflected payment proof redacted) instead
-  of metadata only. Leave this unset unless
-  you have deliberately decided to accept the risk: unsanitized paid content
-  may contain prompt injection aimed at the agent. See "Content isolation" in
+  of metadata only. Leave this unset unless you have deliberately decided to
+  accept the risk: unsanitized paid content may contain prompt injection aimed
+  at the agent. See "Returning paid content is a deliberate opt-in" in
   [`references/security-model.md`](../../references/security-model.md) for the
-  full tradeoff. This is a separate, TypeScript-runtime-only setting from the
+  full tradeoff and the controls that still apply. This is a separate, TypeScript-runtime-only setting from the
   Python `x402_fetch.py` path's `return_body` policy field — set both if you
   run both runtimes and want consistent behavior.
 

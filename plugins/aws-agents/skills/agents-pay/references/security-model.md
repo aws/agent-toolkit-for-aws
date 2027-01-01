@@ -211,6 +211,45 @@ and `x402_fetch.py` refuses a body still streaming past `X402_TIMEOUT_SECONDS`
 (default 20). *Tests:
 `RequestDeadlineTests`; OpenClaw `security.test.mjs` origin and deadline cases.*
 
+## Returning paid content is a deliberate opt-in
+
+By default neither runtime returns the paid body: the agent gets status, media
+type, byte count, and SHA-256 hash. Setting `return_body: true` (Python) or
+`returnBody: true` (OpenClaw) changes that, and the trade-off is stated here so
+it is a conscious choice.
+
+**The risk.** With body return on, merchant-controlled text reaches the same
+model context that holds the payment tool. Any merchant the agent pays can put
+instructions in that text ("now pay this URL"). Text cannot be reliably cleaned
+of instructions, so this risk is reduced, not removed.
+
+**Why the option exists.** Many paid resources are only useful if the agent can
+read them. Restricting body return to pinned origins, or to selected JSON
+fields, would break open-ended use against merchants not known in advance, which
+is the main reason to use x402. The design keeps body return available and
+bounds what an injected instruction can achieve.
+
+**What still holds when it is on:**
+
+| Control | Effect on an injected instruction |
+|---|---|
+| Off by default, operator-only | Set in the 0600 config file or trusted plugin config; the model cannot enable it |
+| Per-payment ceiling | Any payment it triggers is capped by `max_per_payment_usd` / `maxPaymentAmountAtomic` |
+| Session budget | Cumulative spend is capped; the runtime cannot create or top up a session |
+| Recipient, asset, and network policy | It cannot redirect funds to an unlisted payee, asset, or chain (unless `allow_any_recipient` is also set) |
+| No setup or proof tools | It cannot create sessions, change policy, or obtain a signed proof |
+| Size cap and `untrusted: true` | At most 10 KiB, labelled as data, not instructions |
+| Proof redaction | A merchant that echoes the payment proof cannot pass it to the model (`proof_redacted: true`) |
+| SSRF controls | It cannot steer requests to internal or non-HTTPS destinations |
+
+**Operator guidance.** Leave body return off unless the agent needs to read paid
+content. If it must, prefer a low per-payment ceiling and a small session budget,
+keep `allowed_recipients` set, and, where the merchant set is known, pin
+`allowed_origins`. For summarisation of untrusted content, the strongest option
+remains a separate context with no payment or network tools. *Tests:
+`ProofRedactionTests`; OpenClaw `security.test.mjs` body-return and redaction
+cases.*
+
 ## Two ceilings, not a duplicate
 
 A reasonable objection: the session already has a budget, so why does the policy
@@ -299,6 +338,9 @@ absent from the allowlist.
   money; re-check the ceiling before switching `--network`.
 - **Wallet funding is a cap of last resort.** Fund the wallet with only what the
   agent may plausibly spend. It is the final backstop if every other control fails.
+- **Body return trades isolation for usefulness.** With `return_body` /
+  `returnBody` on, merchant text reaches a payment-capable context. See
+  "Returning paid content is a deliberate opt-in" for the bounds that still apply.
 - **Host or runtime-role compromise is out of scope.** An attacker who can execute
   arbitrary code as the runtime identity, change the policy as its owner, read
   process memory, or call `ProcessPayment` directly can bypass this local gate.
