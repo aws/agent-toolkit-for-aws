@@ -259,13 +259,23 @@ def _get(url: str, headers: dict[str, str] | None = None, method: str = "GET") -
                     f"Response declares {declared} bytes, over the {MAX_BODY_BYTES} limit."
                 )
 
+            # Accept-Encoding: identity is only a request; a hostile server can
+            # still send a compressed body. Refuse it outright rather than let
+            # httpx inflate it, so a small payload can never expand in memory.
+            encoding = response.headers.get("content-encoding", "").strip().lower()
+            if encoding not in ("", "identity"):
+                raise PaymentBlocked(
+                    f"Response uses Content-Encoding {encoding!r}; only uncompressed "
+                    "responses are accepted."
+                )
+
             body = bytearray()
-            # Check BEFORE extending, so the buffer can never exceed the cap even
-            # if a single chunk arrives larger than expected (e.g. a decompressing
-            # transport). Chunks are consumed as they arrive rather than re-buffered
-            # to a fixed size, so the deadline check runs on every network read and
-            # a slow drip cannot stall inside the chunker.
-            for chunk in response.iter_bytes():
+            # iter_raw() yields the bytes exactly as received and never decodes,
+            # so the size cap below measures what actually crossed the network.
+            # Check BEFORE extending so the buffer can never exceed the cap, and
+            # consume chunks as they arrive so the deadline check runs on every
+            # network read and a slow drip cannot stall inside a chunker.
+            for chunk in response.iter_raw():
                 if _monotonic() > deadline:
                     raise PaymentBlocked(
                         f"Response exceeded the {TIMEOUT_SECONDS:g}s time limit; refusing to wait longer."

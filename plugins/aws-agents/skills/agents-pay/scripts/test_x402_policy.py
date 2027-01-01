@@ -1381,6 +1381,62 @@ class RequestDeadlineTests(unittest.TestCase):
         self.assertEqual(response.read_body, b"x" * 64)
 
 
+class CompressedResponseTests(unittest.TestCase):
+    """A server that ignores Accept-Encoding: identity must not get inflated."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import x402_fetch  # noqa: F401
+        except ImportError as e:  # pragma: no cover - environment without httpx
+            raise unittest.SkipTest(f"x402_fetch unavailable: {e}")
+
+    def _fetch(self, headers, content):
+        import httpx
+
+        import x402_fetch as fetch
+
+        class RawStream(httpx.SyncByteStream):
+            def __iter__(self):
+                yield content
+
+        def handler(request):
+            return httpx.Response(200, headers=headers, stream=RawStream())
+
+        with mock.patch.object(fetch, "_resolve_and_vet", return_value="93.184.216.34"), \
+                mock.patch.object(
+                    fetch, "_PinnedResolverTransport",
+                    lambda *a, **k: httpx.MockTransport(handler),
+                ):
+            return fetch._get("https://merchant.example/paid")
+
+    def test_compressed_body_is_refused_before_decoding(self):
+        import gzip
+
+        import x402_fetch as fetch
+
+        bomb = gzip.compress(b"\0" * (fetch.MAX_BODY_BYTES * 64))
+        self.assertLess(len(bomb), fetch.MAX_BODY_BYTES)
+        for encoding in ("gzip", "deflate", "br", "GZIP", "gzip, identity"):
+            with self.assertRaises(fetch.PaymentBlocked, msg=encoding) as ctx:
+                self._fetch({"content-encoding": encoding}, bomb)
+            self.assertIn("Content-Encoding", str(ctx.exception))
+
+    def test_body_is_read_raw_and_never_decoded(self):
+        import inspect
+
+        import x402_fetch as fetch
+
+        src = inspect.getsource(fetch._get)
+        self.assertIn("response.iter_raw()", src)
+        self.assertNotIn("response.iter_bytes(", src)
+
+    def test_identity_body_is_read(self):
+        for headers in ({}, {"content-encoding": "identity"}):
+            response = self._fetch(headers, b"paid content")
+            self.assertEqual(response.read_body, b"paid content")
+
+
 class ContentTypeTests(unittest.TestCase):
     """Merchant Content-Type must not carry free text into model output."""
 
