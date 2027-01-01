@@ -21,6 +21,7 @@ import {
   assertHttpsUrl,
   assertOriginAllowed,
   guardResponse,
+  refuseRedirect,
   sanitizeContentType,
   assertPublicAddress,
   buildPaymentPayloadEnvelope,
@@ -808,4 +809,49 @@ test("a complete response is not reported as interrupted", async () => {
     res.end("done");
   });
   assert.deepEqual(result, { ended: true });
+});
+
+test("a refused redirect closes the connection instead of draining the body", async () => {
+  let serverClosed;
+  const closed = new Promise((resolve) => (serverClosed = resolve));
+  let bytesSent = 0;
+  const server = http.createServer((req, res) => {
+    res.writeHead(302, { location: "https://elsewhere.example/" });
+    const timer = setInterval(() => {
+      res.write("x".repeat(16_384));
+      bytesSent += 16_384;
+    }, 5);
+    res.on("close", () => {
+      clearInterval(timer);
+      serverClosed();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    const error = await new Promise((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port }, () =>
+        refuseRedirect(req, resolve),
+      );
+      req.on("error", () => {});
+      req.end();
+    });
+    assert.ok(error instanceof PaymentBlocked);
+    assert.match(error.message, /Redirects are disabled/);
+    await Promise.race([
+      closed,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("connection left open")), 2_000),
+      ),
+    ]);
+    assert.ok(bytesSent < 1_000_000, `server streamed ${bytesSent} bytes`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("hardenedGet never drains a response after settling", async () => {
+  const source = await readFile(new URL("../src/x402.ts", import.meta.url), "utf8");
+  assert.ok(!source.includes("response.resume()"));
 });

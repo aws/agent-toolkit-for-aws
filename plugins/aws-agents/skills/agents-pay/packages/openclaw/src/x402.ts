@@ -243,6 +243,21 @@ export function guardResponse(
   });
 }
 
+/**
+ * Refuse a redirect by tearing the connection down. Draining the body instead
+ * (resuming the response) would keep reading after the request has settled and
+ * the deadline is disarmed, with no size cap, so a hostile server could hold
+ * the connection and stream indefinitely.
+ */
+export function refuseRedirect(
+  req: { destroy(error?: Error): unknown },
+  fail: (error: Error) => void,
+): void {
+  const error = new PaymentBlocked("Redirects are disabled for payment requests");
+  fail(error);
+  req.destroy(error);
+}
+
 async function hardenedGet(
   rawUrl: string,
   headers: Record<string, string> = {},
@@ -293,10 +308,7 @@ async function hardenedGet(
       (response) => {
         const status = response.statusCode ?? 0;
         if (status >= 300 && status < 400) {
-          response.resume();
-          reject(
-            new PaymentBlocked("Redirects are disabled for payment requests"),
-          );
+          refuseRedirect(req, reject);
           return;
         }
 
