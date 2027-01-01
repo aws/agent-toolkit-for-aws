@@ -1430,6 +1430,41 @@ class ContentTypeTests(unittest.TestCase):
             pol.assert_public_ip(addr)
 
 
+class NonPaywallTests(unittest.TestCase):
+    """A URL that does not return 402 is not fetched on the agent's behalf."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import x402_fetch  # noqa: F401
+        except ImportError as e:  # pragma: no cover - environment without httpx
+            raise unittest.SkipTest(f"x402_fetch unavailable: {e}")
+
+    def test_non_402_returns_no_response_content(self):
+        import httpx
+
+        import x402_fetch as fetch
+
+        response = httpx.Response(
+            200,
+            headers={"content-type": "text/html"},
+            content=b"<p>free page</p>",
+        )
+        response.read_body = b"<p>free page</p>"
+        policy = {"policy": {"return_body": True}}
+        with mock.patch.object(pol, "load_config", return_value=policy), \
+                mock.patch.object(pol, "assert_public_https_url", return_value="https://merchant.example"), \
+                mock.patch.object(fetch, "_get", return_value=response):
+            result = json.loads(fetch.x402_fetch("https://merchant.example/free"))
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertFalse(result["paid"])
+        self.assertFalse(result["payment_required"])
+        self.assertNotIn("refused", result)
+        for leaked in ("body", "content_type", "body_sha256", "bytes"):
+            self.assertNotIn(leaked, result)
+
+
 class AuthorizeTests(unittest.TestCase):
     """End-to-end gate behavior."""
 

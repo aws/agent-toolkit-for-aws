@@ -631,12 +631,16 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
         response = _get(url, method=method)
 
         if response.status_code != 402:
+            # Not a paywall: report that no payment was needed and return nothing
+            # from the response. This keeps the tool scoped to x402 purchases
+            # instead of acting as a general URL fetcher, matching the OpenClaw
+            # runtime. Not a refusal, so the CLI still exits 0.
             return json.dumps(
                 {
                     "status_code": response.status_code,
                     "paid": False,
-                    "untrusted": True,
-                    **_safe_content(response, policy),
+                    "payment_required": False,
+                    "reason": "URL did not return an x402 payment challenge; nothing was paid or returned.",
                 }
             )
 

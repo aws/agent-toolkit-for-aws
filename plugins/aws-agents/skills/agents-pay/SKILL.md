@@ -378,7 +378,7 @@ because the contract is stdin/stdout.
 
 | Flag | Purpose |
 |---|---|
-| *(none)* | Pay if the URL returns `402`, then return response metadata and body hash |
+| *(none)* | Pay if the URL returns `402`, then return response metadata and body hash. Any other status returns only `status_code` and `payment_required: false`; nothing from the response is returned |
 | `--status` | Is the session still spendable? Read-only |
 | `--browser-handle URL` | Pay, return an opaque handle for a browser navigation |
 | `--method GET\|HEAD` | `GET` default. Body-bearing verbs are refused — a request body would let the agent send data to an arbitrary origin, which the gate does not validate |
