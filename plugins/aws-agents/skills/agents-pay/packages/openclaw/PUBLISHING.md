@@ -14,6 +14,7 @@ OpenClaw package. The published artifact also contains the canonical
 - Clean-install onboarding and generated-config safety: `1.0.7`
 - Setup wizard withholds paid content unless the operator opts in: `1.0.8`
 - Origin allowlist enforced before any request; absolute request deadline: `1.0.9`
+- Fail-closed IPv6 checks, sanitized content type, scoped bridge environment, compressed responses refused, reflected proofs redacted, non-402 responses return no content: `1.0.10`
 
 Do not publish until the package has passed the checks below and the publisher
 has given explicit approval.
@@ -72,7 +73,7 @@ Run this before requesting publication approval:
 npx --yes clawhub@0.23.1 package publish . \
   --family code-plugin \
   --name @aws/aws-agents-pay \
-  --version 1.0.9 \
+  --version 1.0.10 \
   --tags latest \
   --source-repo aws/agent-toolkit-for-aws \
   --source-commit <release-commit-sha> \
