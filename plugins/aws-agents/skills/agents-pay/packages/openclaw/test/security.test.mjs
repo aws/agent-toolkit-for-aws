@@ -1,3 +1,4 @@
+import http from "node:http";
 import assert from "node:assert/strict";
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -19,6 +20,7 @@ import {
   armRequestDeadline,
   assertHttpsUrl,
   assertOriginAllowed,
+  guardResponse,
   sanitizeContentType,
   assertPublicAddress,
   buildPaymentPayloadEnvelope,
@@ -749,4 +751,61 @@ test("returned bodies redact any reflected payment proof", () => {
     fragments,
   );
   assert.ok(!cut.body.includes(signedPayload.signature.slice(0, 10)));
+});
+
+async function interruptedResponse(serverBehaviour, clientAction) {
+  const server = http.createServer(serverBehaviour);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    return await new Promise((resolve) => {
+      const started = Date.now();
+      const req = http.request(
+        { host: "127.0.0.1", port, method: "GET" },
+        (response) => {
+          guardResponse(response, (error) =>
+            resolve({ error, elapsed: Date.now() - started }),
+          );
+          response.on("data", () => {});
+          response.on("end", () => resolve({ ended: true }));
+          clientAction?.(req);
+        },
+      );
+      req.on("error", () => {});
+      req.end();
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test("an interrupted response fails fast instead of waiting for the deadline", async () => {
+  const result = await interruptedResponse((req, res) => {
+    res.writeHead(200, { "content-length": "1000" });
+    res.write("partial");
+    setTimeout(() => res.socket.destroy(), 20);
+  });
+  assert.ok(result.error instanceof PaymentBlocked);
+  assert.match(result.error.message, /interrupted/);
+  assert.ok(result.elapsed < 2_000, `took ${result.elapsed} ms`);
+});
+
+test("a response destroyed by the client is reported, not left unhandled", async () => {
+  const result = await interruptedResponse(
+    (req, res) => {
+      res.writeHead(200, { "content-length": "100000" });
+      res.write("partial");
+    },
+    (req) => setTimeout(() => req.destroy(new Error("deadline")), 20),
+  );
+  assert.ok(result.error instanceof PaymentBlocked);
+});
+
+test("a complete response is not reported as interrupted", async () => {
+  const result = await interruptedResponse((req, res) => {
+    res.writeHead(200, { "content-length": "4" });
+    res.end("done");
+  });
+  assert.deepEqual(result, { ended: true });
 });

@@ -220,6 +220,29 @@ export function armRequestDeadline(
   return () => clearTimeout(timer);
 }
 
+/**
+ * Fail fast when a response is interrupted. If the merchant drops the
+ * connection mid-body, Node emits neither `end` nor a request error, so the
+ * call would otherwise sit until the absolute deadline. An explicit `error`
+ * listener also guarantees an interrupted response can never surface as an
+ * unhandled error in the Gateway process.
+ */
+export function guardResponse(
+  response: {
+    complete?: boolean;
+    on(event: "error", listener: (error: Error) => void): unknown;
+    on(event: "close", listener: () => void): unknown;
+  },
+  fail: (error: Error) => void,
+): void {
+  const interrupted = () =>
+    fail(new PaymentBlocked("Payment response was interrupted"));
+  response.on("error", interrupted);
+  response.on("close", () => {
+    if (!response.complete) interrupted();
+  });
+}
+
 async function hardenedGet(
   rawUrl: string,
   headers: Record<string, string> = {},
@@ -276,6 +299,8 @@ async function hardenedGet(
           );
           return;
         }
+
+        guardResponse(response, reject);
 
         const chunks: Buffer[] = [];
         let total = 0;
