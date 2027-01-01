@@ -92,6 +92,18 @@ function expandIPv6(ip: string): string[] {
   ].map((part) => part.padStart(4, "0"));
 }
 
+function embeddedIPv4(high: string, low: string): string {
+  const h = Number.parseInt(high, 16);
+  const l = Number.parseInt(low, 16);
+  return `${h >> 8}.${h & 0xff}.${l >> 8}.${l & 0xff}`;
+}
+
+/**
+ * Fail-closed IPv6 check: only global unicast (2000::/3) is allowed, minus
+ * special-purpose blocks. Forms that embed an IPv4 address (mapped ::ffff:,
+ * IPv4-compatible ::a.b.c.d, NAT64 64:ff9b::/96, 6to4 2002::/16) are
+ * refused, except mapped addresses whose embedded IPv4 is public.
+ */
 export function isBlockedIPv6(ip: string): boolean {
   const parts = expandIPv6(ip);
   if (parts.length !== 8 || parts.some((part) => !/^[0-9a-f]{4}$/.test(part))) {
@@ -103,20 +115,22 @@ export function isBlockedIPv6(ip: string): boolean {
   const isMappedIPv4 =
     parts.slice(0, 5).every((part) => part === "0000") && parts[5] === "ffff";
   if (isMappedIPv4) {
-    const high = Number.parseInt(parts[6], 16);
-    const low = Number.parseInt(parts[7], 16);
-    const mapped = `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
-    return isBlockedIPv4(mapped);
+    return isBlockedIPv4(embeddedIPv4(parts[6], parts[7]));
   }
 
+  // Everything outside 2000::/3 is non-global: ::, ::1, IPv4-compatible,
+  // NAT64 (64:ff9b::/96), discard (100::/64), ULA, link-local, multicast.
+  if ((first & 0xe000) !== 0x2000) return true;
+
   return (
-    parts.every((part) => part === "0000") ||
-    (parts.slice(0, 7).every((part) => part === "0000") &&
-      parts[7] === "0001") ||
-    (first & 0xfe00) === 0xfc00 ||
-    (first & 0xffc0) === 0xfe80 ||
-    (first & 0xff00) === 0xff00 ||
-    (first === 0x2001 && second === 0x0db8)
+    // 2002::/16 6to4 (deprecated relay transition space)
+    first === 0x2002 ||
+    // 2001::/23 IETF protocol assignments (Teredo, ORCHID, benchmarking, ...)
+    (first === 0x2001 && second < 0x0200) ||
+    // 2001:db8::/32 documentation
+    (first === 0x2001 && second === 0x0db8) ||
+    // 3fff::/20 documentation
+    (first === 0x3fff && second < 0x1000)
   );
 }
 
@@ -150,10 +164,27 @@ export function assertHttpsUrl(rawUrl: string): URL {
       "Payment URL must have a hostname and no embedded credentials",
     );
   }
-  if (isIP(parsed.hostname)) {
-    assertPublicAddress(parsed.hostname);
+  // URL keeps IPv6 literals bracketed ("[::1]"), which isIP() does not
+  // recognise. IP literals also bypass the DNS lookup hook, so strip the
+  // brackets and vet the address here.
+  const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
+  if (isIP(host)) {
+    assertPublicAddress(host);
   }
   return parsed;
+}
+
+const MEDIA_TYPE_PATTERN =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
+
+/**
+ * Reduce a merchant-controlled Content-Type header to a bare media type
+ * (`type/subtype`), or "unknown". Parameters and any other free text are
+ * dropped so the header cannot carry instructions into model-visible output.
+ */
+export function sanitizeContentType(value: string | undefined): string {
+  const mediaType = (value ?? "").split(";")[0].trim().toLowerCase();
+  return MEDIA_TYPE_PATTERN.test(mediaType) ? mediaType : "unknown";
 }
 
 function outputHeaders(

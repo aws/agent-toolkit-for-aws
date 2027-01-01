@@ -74,6 +74,47 @@ export function parseBridgeResponse(serialized: string): Record<string, unknown>
   return parsed.result as Record<string, unknown>;
 }
 
+const BRIDGE_ENV_NAMES = new Set([
+  "HOME",
+  "PATH",
+  "LANG",
+  "TZ",
+  "TMPDIR",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "REQUESTS_CA_BUNDLE",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+  "NO_PROXY",
+  "no_proxy",
+]);
+
+/**
+ * Build the bridge subprocess environment from an allowlist: AWS SDK settings
+ * (AWS_*), locale, CA bundles, and proxy settings. Other Gateway variables,
+ * including unrelated credentials, are not passed to the subprocess.
+ */
+export function bridgeEnvironment(
+  source: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    if (
+      BRIDGE_ENV_NAMES.has(name) ||
+      name.startsWith("AWS_") ||
+      name.startsWith("LC_")
+    ) {
+      env[name] = value;
+    }
+  }
+  env.PYTHONDONTWRITEBYTECODE = "1";
+  env.PYTHONNOUSERSITE = "1";
+  return env;
+}
+
 export async function invokeAgentCoreBridge(
   request: BridgeRequest,
 ): Promise<Record<string, unknown>> {
@@ -90,11 +131,7 @@ export async function invokeAgentCoreBridge(
   return new Promise((resolve, reject) => {
     const child = spawn(pythonPath, [bridgePath], {
       cwd: packageRoot,
-      env: {
-        ...process.env,
-        PYTHONDONTWRITEBYTECODE: "1",
-        PYTHONNOUSERSITE: "1",
-      },
+      env: bridgeEnvironment(process.env),
       shell: false,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,

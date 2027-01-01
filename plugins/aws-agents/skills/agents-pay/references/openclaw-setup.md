@@ -174,7 +174,9 @@ The plugin exposes two scoped OpenClaw runtime tools only:
 
 - **No general shell access.** The agent cannot choose a command, script, path,
   or environment variable. The plugin starts only its fixed AgentCore helper
-  with `shell: false`, bounded JSON, a timeout, and output limits.
+  with `shell: false`, bounded JSON, a timeout, and output limits. The helper
+  receives an allowlisted environment only (`AWS_*`, `HOME`, `PATH`, locale, CA
+  bundle, and proxy variables), not the rest of the Gateway environment.
 - **No setup at runtime.** Payment Manager, connector, credential provider,
   instrument, and session creation happen outside the model-visible runtime.
 - **No credential exposure.** Wallet provider secrets never appear in the tool

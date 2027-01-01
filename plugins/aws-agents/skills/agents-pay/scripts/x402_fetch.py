@@ -65,6 +65,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -283,6 +284,19 @@ def _body_text(response: httpx.Response) -> str:
     return raw.decode(response.encoding or "utf-8", errors="replace")
 
 
+_MEDIA_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}")
+
+
+def sanitize_content_type(value: str | None) -> str:
+    """Reduce a merchant-controlled Content-Type to a bare media type or "unknown".
+
+    Parameters and other free text are dropped so the header cannot carry
+    instructions into model-visible output even when the body is withheld.
+    """
+    media_type = (value or "").split(";")[0].strip().lower()
+    return media_type if _MEDIA_TYPE.fullmatch(media_type) else "unknown"
+
+
 def _safe_content(response: httpx.Response, policy: dict | None = None) -> dict[str, Any]:
     """Return metadata about paid content; optionally return the body.
 
@@ -292,10 +306,10 @@ def _safe_content(response: httpx.Response, policy: dict | None = None) -> dict[
     the config file (~/.agents-pay/config.json). The config file is bound to
     the OS account (0600) and cannot be set by the model at runtime.
     """
-    content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+    content_type = sanitize_content_type(response.headers.get("content-type"))
     raw: bytes = getattr(response, "read_body", b"")
     result: dict[str, Any] = {
-        "content_type": content_type or "unknown",
+        "content_type": content_type,
         "body_sha256": hashlib.sha256(raw).hexdigest(),
         "bytes": len(raw),
     }

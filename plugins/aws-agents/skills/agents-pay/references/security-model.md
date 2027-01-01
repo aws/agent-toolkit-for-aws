@@ -192,7 +192,11 @@ malformed values, and retention of the other policy checks.
 ## Origins are optional
 
 HTTPS only, internal-address rejection, manual redirect handling, DNS-rebinding
-protection, timeouts, and a strict byte limit are enforced unconditionally. An
+protection, timeouts, and a strict byte limit are enforced unconditionally.
+Address checks fail closed: IPv6 literals (including bracketed URL hosts) must be
+global unicast, and transition forms that embed or reach another address (NAT64,
+6to4, IPv4-compatible, Teredo) are refused. Merchant `Content-Type` is reduced to
+a bare media type before it appears in any result. An
 approved domain egress policy is an additional protection for payment-capable
 agents, but is not required.
 
