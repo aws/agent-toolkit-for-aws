@@ -229,7 +229,7 @@ selects the exact same GPT model through `runtime_converse` only when the reques
 geography-scoped CRIS profile is cataloged for that model and source region; an unsupported
 profile falls through to an eligible documented runtime candidate or remains an explicit
 decision. Every selected path remains provisional until it is probed in the target account and
-region. Azure OpenAI remains an explicit `provider_module_pending` generic result.
+region. Azure OpenAI and Moonshot AI (Kimi) remain explicit `provider_module_pending` generic results pending dedicated dispatch modules.
 
 For Astra, preserve a compatible explicit API preference before the source default.
 Keep Astra selected and require a decision when its path, region or feature evidence

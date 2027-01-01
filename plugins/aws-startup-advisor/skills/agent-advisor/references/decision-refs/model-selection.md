@@ -24,7 +24,7 @@ file — it is dispatched by source provider so the path vocabulary and rules di
   (paths: `mantle_openai_chat`, `mantle_openai_responses`, `runtime_openai_chat`,
   `runtime_openai_responses`, `runtime_converse`; preserve the source API on the exact source
   model and apply each model's dated capability and region checks).
-- **Azure OpenAI / other** → generic `provider_module_pending` until a dedicated module exists.
+- **Azure OpenAI / other** → generic `provider_module_pending` until a dedicated module exists; this should now also cover/exclude Moonshot AI's Kimi models, which are newly available on Bedrock but still lack a dedicated provider dispatch module.
 
 Both catalogs are rendered from the shared `bedrock-model-registry.json` (one record per model;
 edit the registry, never the catalogs) and follow `scripts/contracts/model-selection-catalog.schema.json`
