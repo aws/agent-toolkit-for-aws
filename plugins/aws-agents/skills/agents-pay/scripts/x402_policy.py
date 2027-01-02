@@ -322,6 +322,10 @@ def assert_public_https_url(url: str) -> str:
     return _canonical_origin(url)
 
 
+#: 3fff::/20 documentation prefix (RFC 9637); not yet known to older stdlib.
+_IPV6_DOCUMENTATION_3FFF = ipaddress.ip_network("3fff::/20")
+
+
 def assert_public_ip(addr: str) -> None:
     """Reject loopback, private, link-local, and other non-public ranges.
 
@@ -345,6 +349,10 @@ def assert_public_ip(addr: str) -> None:
         or ip.is_multicast
         or ip.is_reserved
         or ip.is_unspecified
+        # Fail closed on anything the stdlib does not consider globally
+        # routable (NAT64, 6to4, Teredo, benchmarking, documentation, ...).
+        or not ip.is_global
+        or (ip.version == 6 and ip in _IPV6_DOCUMENTATION_3FFF)
     ):
         raise _fail("Payment URL resolves to a non-public address.")
 

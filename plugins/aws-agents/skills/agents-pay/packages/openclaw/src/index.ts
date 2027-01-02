@@ -3,7 +3,9 @@ import { getConfig, loadConfig, type X402Config } from "./config.js";
 import { getPaymentSessionStatus, processPayment } from "./payments.js";
 import {
   PaymentBlocked,
+  assertOriginAllowed,
   probeUrl,
+  sanitizeContentType,
   extractChallenge,
   buildProcessPaymentPayload,
   buildPaymentPayloadEnvelope,
@@ -37,9 +39,54 @@ export const MAX_RETURNED_BODY_BYTES = 10240;
  * Default/absent `config.returnBody` preserves the original behavior exactly:
  * metadata + hash only, never the paid body. Opt-in (`returnBody: true`)
  * additionally returns the body (capped, marked untrusted) — see
- * references/security-model.md ("Publisher content isolation"): unsanitized
+ * references/security-model.md ("Returning paid content is a deliberate opt-in"): unsanitized
  * paid content may carry prompt injection.
  */
+/** Fragments shorter than this are too generic to redact meaningfully. */
+const MIN_PROOF_FRAGMENT = 16;
+
+/**
+ * Collect every string a merchant could reflect back from the payment proof:
+ * the header envelope, each string leaf of the signed payload, and their
+ * URL-encoded and base64url forms. Longest first so nested fragments cannot
+ * leave a tail behind.
+ */
+export function proofFragments(...sources: unknown[]): string[] {
+  const fragments = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (value.length >= MIN_PROOF_FRAGMENT) fragments.add(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(walk);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(walk);
+    }
+  };
+  sources.forEach(walk);
+  for (const fragment of [...fragments]) {
+    fragments.add(encodeURIComponent(fragment));
+    fragments.add(
+      fragment.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+    );
+  }
+  return [...fragments].sort((a, b) => b.length - a.length);
+}
+
+function redactProof(
+  text: string,
+  fragments: string[],
+): { text: string; redacted: boolean } {
+  let redacted = false;
+  for (const fragment of fragments) {
+    const escaped = fragment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(escaped, "gi");
+    const next = text.replace(pattern, "[redacted]");
+    if (next !== text) redacted = true;
+    text = next;
+  }
+  return { text, redacted };
+}
+
 export function buildPaidContentResult(
   result: {
     status: number;
@@ -50,12 +97,13 @@ export function buildPaidContentResult(
     body: string;
   },
   config: Pick<X402Config, "returnBody">,
+  fragments: string[] = [],
 ): Record<string, unknown> {
   const response: Record<string, unknown> = {
     paid: result.status >= 200 && result.status < 300,
     refused: false,
     status_code: result.status,
-    content_type: result.contentType,
+    content_type: sanitizeContentType(result.contentType),
     body_sha256: result.bodySha256,
     body_bytes: result.bodyBytes,
     url: result.url,
@@ -63,11 +111,14 @@ export function buildPaidContentResult(
   };
 
   if (config.returnBody === true) {
-    const truncated = result.body.length > MAX_RETURNED_BODY_BYTES;
+    // Redact before truncating so a reflected proof cannot survive as a
+    // prefix cut off at the size cap.
+    const { text, redacted } = redactProof(result.body, fragments);
     response.content_returned = true;
-    response.body = result.body.slice(0, MAX_RETURNED_BODY_BYTES);
-    response.truncated = truncated;
+    response.body = text.slice(0, MAX_RETURNED_BODY_BYTES);
+    response.truncated = text.length > MAX_RETURNED_BODY_BYTES;
     response.untrusted = true;
+    if (redacted) response.proof_redacted = true;
   }
 
   return response;
@@ -75,6 +126,9 @@ export function buildPaidContentResult(
 
 async function paidFetch(url: string): Promise<Record<string, unknown>> {
   try {
+    const config = getConfig();
+    // Refuse unapproved origins before the first outbound request.
+    assertOriginAllowed(url, config);
     const probe = await probeUrl(url);
     if (probe.status !== 402) {
       return {
@@ -85,7 +139,6 @@ async function paidFetch(url: string): Promise<Record<string, unknown>> {
       };
     }
 
-    const config = getConfig();
     const parsed = extractChallenge(probe);
     const authorized = validateChallengePolicy(parsed, url, config);
     const accepted = buildProcessPaymentPayload(authorized.accepted);
@@ -110,7 +163,11 @@ async function paidFetch(url: string): Promise<Record<string, unknown>> {
         };
       }
 
-      return buildPaidContentResult(result, config);
+      return buildPaidContentResult(
+        result,
+        config,
+        proofFragments(signature, payment.signedPayload),
+      );
     } finally {
       signature = "";
       clearObject(payment.signedPayload);

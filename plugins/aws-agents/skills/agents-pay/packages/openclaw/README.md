@@ -55,7 +55,8 @@ Required configuration:
 - `paymentManagerArn`, `paymentInstrumentId`, `payment_session_id`, and `userId`
 - Exactly one recipient mode: `allowedRecipients`, or the explicit high-risk
   `allowAnyRecipient: true`
-- Optional `allowedOrigins` and `networkPreferences`
+- Optional `allowedOrigins` (checked before any outbound request) and
+  `networkPreferences`
 - `allowedAssetsByNetwork` for exact network-to-asset policy
 - `maxPaymentAmountAtomic` — **required**, no default. Set this to the maximum
   amount the agent may spend in a single payment, in the asset's smallest unit
@@ -63,11 +64,12 @@ Required configuration:
   it is not a substitute for the session budget, which caps cumulative spend.
 - Optional `returnBody` (boolean, default unset/false). When true,
   `get_paid_content` returns the actual paid response body (capped at 10 KiB,
-  marked `untrusted: true`) instead of metadata only. Leave this unset unless
-  you have deliberately decided to accept the risk: unsanitized paid content
-  may contain prompt injection aimed at the agent. See "Content isolation" in
+  marked `untrusted: true`, with any reflected payment proof redacted) instead
+  of metadata only. Leave this unset unless you have deliberately decided to
+  accept the risk: unsanitized paid content may contain prompt injection aimed
+  at the agent. See "Returning paid content is a deliberate opt-in" in
   [`references/security-model.md`](../../references/security-model.md) for the
-  full tradeoff. This is a separate, TypeScript-runtime-only setting from the
+  full tradeoff and the controls that still apply. This is a separate, TypeScript-runtime-only setting from the
   Python `x402_fetch.py` path's `return_body` policy field — set both if you
   run both runtimes and want consistent behavior.
 

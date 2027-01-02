@@ -25,7 +25,10 @@ export interface AuthorizedChallenge extends X402Challenge {
 }
 
 const MAX_RESPONSE_BYTES = 65_536;
+/** Idle-socket timeout: fires when no bytes arrive for this long. */
 const REQUEST_TIMEOUT_MS = 15_000;
+/** Absolute wall-clock limit for one request, including a slow-drip body. */
+export const REQUEST_DEADLINE_MS = 20_000;
 const DEFAULT_NETWORKS = ["eip155:84532"];
 const DEFAULT_ASSETS_BY_NETWORK: Record<string, string[]> = {
   "eip155:84532": ["0x036cbd53842c5426634e7929541ec2318f3dcf7e"],
@@ -89,6 +92,18 @@ function expandIPv6(ip: string): string[] {
   ].map((part) => part.padStart(4, "0"));
 }
 
+function embeddedIPv4(high: string, low: string): string {
+  const h = Number.parseInt(high, 16);
+  const l = Number.parseInt(low, 16);
+  return `${h >> 8}.${h & 0xff}.${l >> 8}.${l & 0xff}`;
+}
+
+/**
+ * Fail-closed IPv6 check: only global unicast (2000::/3) is allowed, minus
+ * special-purpose blocks. Forms that embed an IPv4 address (mapped ::ffff:,
+ * IPv4-compatible ::a.b.c.d, NAT64 64:ff9b::/96, 6to4 2002::/16) are
+ * refused, except mapped addresses whose embedded IPv4 is public.
+ */
 export function isBlockedIPv6(ip: string): boolean {
   const parts = expandIPv6(ip);
   if (parts.length !== 8 || parts.some((part) => !/^[0-9a-f]{4}$/.test(part))) {
@@ -100,20 +115,22 @@ export function isBlockedIPv6(ip: string): boolean {
   const isMappedIPv4 =
     parts.slice(0, 5).every((part) => part === "0000") && parts[5] === "ffff";
   if (isMappedIPv4) {
-    const high = Number.parseInt(parts[6], 16);
-    const low = Number.parseInt(parts[7], 16);
-    const mapped = `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
-    return isBlockedIPv4(mapped);
+    return isBlockedIPv4(embeddedIPv4(parts[6], parts[7]));
   }
 
+  // Everything outside 2000::/3 is non-global: ::, ::1, IPv4-compatible,
+  // NAT64 (64:ff9b::/96), discard (100::/64), ULA, link-local, multicast.
+  if ((first & 0xe000) !== 0x2000) return true;
+
   return (
-    parts.every((part) => part === "0000") ||
-    (parts.slice(0, 7).every((part) => part === "0000") &&
-      parts[7] === "0001") ||
-    (first & 0xfe00) === 0xfc00 ||
-    (first & 0xffc0) === 0xfe80 ||
-    (first & 0xff00) === 0xff00 ||
-    (first === 0x2001 && second === 0x0db8)
+    // 2002::/16 6to4 (deprecated relay transition space)
+    first === 0x2002 ||
+    // 2001::/23 IETF protocol assignments (Teredo, ORCHID, benchmarking, ...)
+    (first === 0x2001 && second < 0x0200) ||
+    // 2001:db8::/32 documentation
+    (first === 0x2001 && second === 0x0db8) ||
+    // 3fff::/20 documentation
+    (first === 0x3fff && second < 0x1000)
   );
 }
 
@@ -147,10 +164,27 @@ export function assertHttpsUrl(rawUrl: string): URL {
       "Payment URL must have a hostname and no embedded credentials",
     );
   }
-  if (isIP(parsed.hostname)) {
-    assertPublicAddress(parsed.hostname);
+  // URL keeps IPv6 literals bracketed ("[::1]"), which isIP() does not
+  // recognise. IP literals also bypass the DNS lookup hook, so strip the
+  // brackets and vet the address here.
+  const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
+  if (isIP(host)) {
+    assertPublicAddress(host);
   }
   return parsed;
+}
+
+const MEDIA_TYPE_PATTERN =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
+
+/**
+ * Reduce a merchant-controlled Content-Type header to a bare media type
+ * (`type/subtype`), or "unknown". Parameters and any other free text are
+ * dropped so the header cannot carry instructions into model-visible output.
+ */
+export function sanitizeContentType(value: string | undefined): string {
+  const mediaType = (value ?? "").split(";")[0].trim().toLowerCase();
+  return MEDIA_TYPE_PATTERN.test(mediaType) ? mediaType : "unknown";
 }
 
 function outputHeaders(
@@ -165,13 +199,87 @@ function outputHeaders(
   return result;
 }
 
+/**
+ * Arm an absolute deadline for an in-flight request. The socket `timeout`
+ * option only detects idle periods, so a server that drips bytes slowly could
+ * otherwise hold the request (and the tool call) open indefinitely. Returns a
+ * function that disarms the deadline once the request settles.
+ */
+export function armRequestDeadline(
+  req: { destroy(error?: Error): unknown },
+  ms: number,
+  fail: (error: Error) => void,
+): () => void {
+  const timer = setTimeout(() => {
+    const error = new PaymentBlocked(
+      `Payment request exceeded the ${ms} ms time limit`,
+    );
+    req.destroy(error);
+    fail(error);
+  }, ms);
+  return () => clearTimeout(timer);
+}
+
+/**
+ * Fail fast when a response is interrupted. If the merchant drops the
+ * connection mid-body, Node emits neither `end` nor a request error, so the
+ * call would otherwise sit until the absolute deadline. An explicit `error`
+ * listener also guarantees an interrupted response can never surface as an
+ * unhandled error in the Gateway process.
+ */
+export function guardResponse(
+  response: {
+    complete?: boolean;
+    on(event: "error", listener: (error: Error) => void): unknown;
+    on(event: "close", listener: () => void): unknown;
+  },
+  fail: (error: Error) => void,
+): void {
+  const interrupted = () =>
+    fail(new PaymentBlocked("Payment response was interrupted"));
+  response.on("error", interrupted);
+  response.on("close", () => {
+    if (!response.complete) interrupted();
+  });
+}
+
+/**
+ * Refuse a redirect by tearing the connection down. Draining the body instead
+ * (resuming the response) would keep reading after the request has settled and
+ * the deadline is disarmed, with no size cap, so a hostile server could hold
+ * the connection and stream indefinitely.
+ */
+export function refuseRedirect(
+  req: { destroy(error?: Error): unknown },
+  fail: (error: Error) => void,
+): void {
+  const error = new PaymentBlocked("Redirects are disabled for payment requests");
+  fail(error);
+  req.destroy(error);
+}
+
 async function hardenedGet(
   rawUrl: string,
   headers: Record<string, string> = {},
 ): Promise<ProbeResult & { url: string }> {
   const parsed = assertHttpsUrl(rawUrl);
 
-  return new Promise((resolve, reject) => {
+  return new Promise((rawResolve, rawReject) => {
+    let settled = false;
+    let disarm = () => {};
+    const resolve = (value: ProbeResult & { url: string }) => {
+      if (settled) return;
+      settled = true;
+      disarm();
+      rawResolve(value);
+    };
+    const reject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      disarm();
+      rawReject(error);
+    };
+
     const req = request(
       parsed,
       {
@@ -200,12 +308,11 @@ async function hardenedGet(
       (response) => {
         const status = response.statusCode ?? 0;
         if (status >= 300 && status < 400) {
-          response.resume();
-          reject(
-            new PaymentBlocked("Redirects are disabled for payment requests"),
-          );
+          refuseRedirect(req, reject);
           return;
         }
+
+        guardResponse(response, reject);
 
         const chunks: Buffer[] = [];
         let total = 0;
@@ -244,6 +351,7 @@ async function hardenedGet(
       req.destroy(new PaymentBlocked("Payment request timed out")),
     );
     req.on("error", reject);
+    disarm = armRequestDeadline(req, REQUEST_DEADLINE_MS, reject);
     req.end();
   });
 }
@@ -342,11 +450,14 @@ function sameResource(left: URL, right: URL): boolean {
   return left.origin === right.origin && left.pathname === right.pathname;
 }
 
-export function validateChallengePolicy(
-  challenge: X402Challenge,
+/**
+ * Enforce the optional origin allowlist. Called before any network I/O so an
+ * unapproved origin is never contacted, and again during challenge validation.
+ */
+export function assertOriginAllowed(
   requestUrl: string,
-  config: X402Config,
-): AuthorizedChallenge {
+  config: Pick<X402Config, "allowedOrigins">,
+): URL {
   const requested = assertHttpsUrl(requestUrl);
   const allowedOrigins = (config.allowedOrigins ?? []).map((origin) =>
     assertHttpsUrl(origin).origin.toLowerCase(),
@@ -359,6 +470,15 @@ export function validateChallengePolicy(
       "Payment origin is not approved by runtime policy",
     );
   }
+  return requested;
+}
+
+export function validateChallengePolicy(
+  challenge: X402Challenge,
+  requestUrl: string,
+  config: X402Config,
+): AuthorizedChallenge {
+  const requested = assertOriginAllowed(requestUrl, config);
 
   const resourceUrl = challenge.resource.url;
   if (

@@ -51,7 +51,9 @@ config-file-first precedence for a spending credential. See its docstring.
 Tunables (behaviour only, never identifiers):
 
   X402_MAX_BODY_BYTES    response cap (default 262144, clamped 1 KiB - 64 MiB)
-  X402_TIMEOUT_SECONDS   per-request timeout (default 20, clamped 1 - 120)
+  X402_TIMEOUT_SECONDS   per-request timeout, applied both per network operation and
+                         as an absolute deadline for the whole body read
+                         (default 20, clamped 1 - 120)
 
 This module deliberately does NOT provide session creation or infrastructure
 setup. Those are separate trusted paths with separate credentials, so a
@@ -60,15 +62,17 @@ compromised agent cannot mint budget or create payment resources.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -100,6 +104,8 @@ def _bounded_env(name: str, default: float, minimum: float, maximum: float) -> f
 # Cap between 1 KiB and 64 MiB; a 0/negative/garbage value falls back to default.
 MAX_BODY_BYTES = int(_bounded_env("X402_MAX_BODY_BYTES", 256 * 1024, 1024, 64 * 1024 * 1024))
 TIMEOUT_SECONDS = _bounded_env("X402_TIMEOUT_SECONDS", 20.0, 1.0, 120.0)
+#: Indirection so tests can drive the absolute request deadline deterministically.
+_monotonic = time.monotonic
 # Transient on-chain settlement can leave a paid retry at 402; replay the SAME
 # authorization up to this many times. Bounded so a bad value cannot loop forever.
 MAX_PAYMENT_ATTEMPTS = int(_bounded_env("X402_MAX_PAYMENT_ATTEMPTS", 5, 1, 10))
@@ -243,6 +249,9 @@ def _get(url: str, headers: dict[str, str] | None = None, method: str = "GET") -
         follow_redirects=False,  # a 30x is surfaced, never auto-followed
         max_redirects=0,
     ) as client:
+        # httpx timeouts apply per network operation, so a server that drips bytes
+        # could otherwise keep one request open indefinitely. Bound the whole read.
+        deadline = _monotonic() + TIMEOUT_SECONDS
         with client.stream(method, url, headers=request_headers) as response:
             # Reject an oversized body before reading any of it, when declared.
             declared = response.headers.get("content-length")
@@ -251,11 +260,27 @@ def _get(url: str, headers: dict[str, str] | None = None, method: str = "GET") -
                     f"Response declares {declared} bytes, over the {MAX_BODY_BYTES} limit."
                 )
 
+            # Accept-Encoding: identity is only a request; a hostile server can
+            # still send a compressed body. Refuse it outright rather than let
+            # httpx inflate it, so a small payload can never expand in memory.
+            encoding = response.headers.get("content-encoding", "").strip().lower()
+            if encoding not in ("", "identity"):
+                raise PaymentBlocked(
+                    f"Response uses Content-Encoding {encoding!r}; only uncompressed "
+                    "responses are accepted."
+                )
+
             body = bytearray()
-            # Check BEFORE extending, so the buffer can never exceed the cap even
-            # if a single chunk arrives larger than expected (e.g. a decompressing
-            # transport). Small chunks also keep peak memory close to the cap.
-            for chunk in response.iter_bytes(chunk_size=8192):
+            # iter_raw() yields the bytes exactly as received and never decodes,
+            # so the size cap below measures what actually crossed the network.
+            # Check BEFORE extending so the buffer can never exceed the cap, and
+            # consume chunks as they arrive so the deadline check runs on every
+            # network read and a slow drip cannot stall inside a chunker.
+            for chunk in response.iter_raw():
+                if _monotonic() > deadline:
+                    raise PaymentBlocked(
+                        f"Response exceeded the {TIMEOUT_SECONDS:g}s time limit; refusing to wait longer."
+                    )
                 if len(body) + len(chunk) > MAX_BODY_BYTES:
                     raise PaymentBlocked(
                         f"Response exceeded {MAX_BODY_BYTES} bytes; refusing to buffer more."
@@ -270,7 +295,71 @@ def _body_text(response: httpx.Response) -> str:
     return raw.decode(response.encoding or "utf-8", errors="replace")
 
 
-def _safe_content(response: httpx.Response, policy: dict | None = None) -> dict[str, Any]:
+_MEDIA_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}")
+
+
+def sanitize_content_type(value: str | None) -> str:
+    """Reduce a merchant-controlled Content-Type to a bare media type or "unknown".
+
+    Parameters and other free text are dropped so the header cannot carry
+    instructions into model-visible output even when the body is withheld.
+    """
+    media_type = (value or "").split(";")[0].strip().lower()
+    return media_type if _MEDIA_TYPE.fullmatch(media_type) else "unknown"
+
+
+#: Proof fragments shorter than this are too generic to redact meaningfully
+#: (chain ids, scheme names) and would only mangle unrelated content.
+_MIN_PROOF_FRAGMENT = 16
+
+
+def _proof_fragments(header_values: list[str]) -> list[str]:
+    """Collect every string a merchant could reflect back from the payment proof.
+
+    Covers the raw header value (base64 envelope) and, when it decodes, each
+    string leaf inside it (signature, authorization nonce, and so on).
+    """
+    fragments: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            if len(value) >= _MIN_PROOF_FRAGMENT:
+                fragments.add(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    for header_value in header_values:
+        walk(header_value)
+        try:
+            walk(json.loads(base64.b64decode(header_value, validate=True)))
+        except (ValueError, TypeError):
+            pass
+    # Common re-encodings a merchant might echo: URL-encoded and base64url.
+    for fragment in list(fragments):
+        fragments.add(quote(fragment, safe=""))
+        fragments.add(fragment.replace("+", "-").replace("/", "_").rstrip("="))
+    # Longest first, so a fragment contained in a longer one cannot leave a tail.
+    return sorted(fragments, key=len, reverse=True)
+
+
+def _redact_proof(text: str, fragments: list[str]) -> tuple[str, bool]:
+    redacted = False
+    for fragment in fragments:
+        pattern = re.compile(re.escape(fragment), re.IGNORECASE)
+        text, count = pattern.subn("[redacted]", text)
+        redacted = redacted or count > 0
+    return text, redacted
+
+
+def _safe_content(
+    response: httpx.Response,
+    policy: dict | None = None,
+    proof_fragments: list[str] | None = None,
+) -> dict[str, Any]:
     """Return metadata about paid content; optionally return the body.
 
     By default, paid publisher content is withheld from model context as a
@@ -279,19 +368,26 @@ def _safe_content(response: httpx.Response, policy: dict | None = None) -> dict[
     the config file (~/.agents-pay/config.json). The config file is bound to
     the OS account (0600) and cannot be set by the model at runtime.
     """
-    content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+    content_type = sanitize_content_type(response.headers.get("content-type"))
     raw: bytes = getattr(response, "read_body", b"")
     result: dict[str, Any] = {
-        "content_type": content_type or "unknown",
+        "content_type": content_type,
         "body_sha256": hashlib.sha256(raw).hexdigest(),
         "bytes": len(raw),
     }
     return_body = (policy or {}).get("return_body") is True
     if return_body:
+        # Redact before truncating, so a proof can never survive as a prefix
+        # cut off at the size cap.
+        text, redacted = _redact_proof(
+            raw.decode("utf-8", errors="replace"), proof_fragments or []
+        )
         result["body_returned"] = True
-        result["body"] = raw.decode("utf-8", errors="replace")[:10240]
-        result["truncated"] = len(raw) > 10240
+        result["body"] = text[:10240]
+        result["truncated"] = len(text) > 10240
         result["untrusted"] = True
+        if redacted:
+            result["proof_redacted"] = True
     else:
         result["body_returned"] = False
         result["note"] = (
@@ -604,12 +700,16 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
         response = _get(url, method=method)
 
         if response.status_code != 402:
+            # Not a paywall: report that no payment was needed and return nothing
+            # from the response. This keeps the tool scoped to x402 purchases
+            # instead of acting as a general URL fetcher, matching the OpenClaw
+            # runtime. Not a refusal, so the CLI still exits 0.
             return json.dumps(
                 {
                     "status_code": response.status_code,
                     "paid": False,
-                    "untrusted": True,
-                    **_safe_content(response, policy),
+                    "payment_required": False,
+                    "reason": "URL did not return an x402 payment challenge; nothing was paid or returned.",
                 }
             )
 
@@ -669,6 +769,9 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
         # authorization/nonce. A retry either settles the not-yet-settled payment or,
         # if it had already settled, reverts on-chain. It cannot charge twice.
         paid_response = None
+        # Strings from the proof, kept only so a merchant that reflects the proof
+        # in its response cannot pass it into model-visible output. Cleared below.
+        proof_values: list[str] = []
         for attempt in range(1, MAX_PAYMENT_ATTEMPTS + 1):
             # The proof lives only in this local variable, for the length of one
             # request. It is never returned to the caller and never logged. The
@@ -691,6 +794,7 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
                     # Defensive: the SDK contract is a {header: value} mapping. Bail
                     # out rather than passing an unknown shape to the HTTP layer.
                     raise PaymentBlocked("Payment header generation returned an unexpected shape.")
+                proof_values.extend(v for v in payment_header.values() if isinstance(v, str))
                 paid_response = _get(url, headers=payment_header, method=method)
             finally:
                 if isinstance(payment_header, dict):
@@ -699,6 +803,9 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
 
             if paid_response.status_code != 402:
                 break  # 2xx, or a non-transient error worth surfacing as-is
+
+        fragments = _proof_fragments(proof_values)
+        proof_values.clear()
 
         if paid_response is not None and paid_response.status_code == 402:
             return json.dumps(
@@ -726,7 +833,7 @@ def x402_fetch(url: str, purchase_id: str | None = None, method: str = "GET") ->
                     "network": decision["accept"]["network"],
                     "resource": f"{decision['origin']}{urlparse(url).path}",
                 },
-                **_safe_content(paid_response, policy),
+                **_safe_content(paid_response, policy, fragments),
             }
         )
 

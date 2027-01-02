@@ -108,10 +108,10 @@ for trusted glue, not for the model's tool set.
 | Challenge validation | Strict schema, configured scheme and network, exact asset contract, explicit recipient mode, canonical positive amount under `max_per_payment_usd`, and resource/origin checks are enforced before signing. Conflicting `amount` and `maxAmountRequired` aliases are refused; the signer receives one version-canonical amount field. The normal mode requires `payTo` in `allowed_recipients`; the explicit `allow_any_recipient: true` mode delegates beneficiary choice to the publisher. |
 | Secret handling | No script accepts a secret argument. Provider credentials go only through `agentcore add credentials payment` with file or stdin secret inputs; signing happens inside AgentCore Payments. `preflight` rejects credential-shaped environment variables. |
 | Network protection | `assert_public_https_url()` and `assert_public_ip()` require HTTPS and reject loopback, RFC1918, link-local, metadata, multicast, reserved, unspecified, CGNAT, and v4-mapped forms. `_PinnedResolverTransport` connects to the vetted address; redirects are refused and bodies are capped. |
-| Content isolation | Paid bodies are withheld from model-visible output by default. The runtime returns status, content type, byte count, and SHA-256 hash. An operator may opt in to body return by setting `return_body: true` in the config file (OS-account-bound, 0600); when enabled, content is capped at 10 KiB and marked `untrusted: true`. Authorisation never reads content. The OpenClaw plugin (`get_paid_content`) mirrors this: an optional `returnBody: true` plugin-config field (default unset/false, same behaviour as today) opts a single installation in to the same capped, `untrusted`-marked body return — set per operator, not model-controllable. |
+| Content isolation | Paid bodies are withheld from model-visible output by default. The runtime returns status, content type, byte count, and SHA-256 hash. An operator may opt in to body return by setting `return_body: true` in the config file (OS-account-bound, 0600); when enabled, content is capped at 10 KiB and marked `untrusted: true`, and any reflected copy of the payment proof (the header value, its signature and nonce, and their URL-encoded and base64url forms) is replaced with `[redacted]` before the cap is applied, with `proof_redacted: true` set. Redaction is defence in depth, not a sanitizer: the body is still merchant-controlled and can carry prompt injection into a payment-capable context, which is why body return stays off by default. Authorisation never reads content. The OpenClaw plugin (`get_paid_content`) mirrors this: an optional `returnBody: true` plugin-config field (default unset/false, same behaviour as today) opts a single installation in to the same capped, `untrusted`-marked body return — set per operator, not model-controllable. |
 | Idempotency | `derive_client_token()` hashes session, origin, path, network, asset, recipient, and amount. It excludes a publisher nonce so retries reuse the same authorisation. |
 | Role separation | Session creation exists only in `agents_pay_admin.py new-session`, which refuses without a TTY and has no `--yes` flag. The human uses **ManagementRole** and the agent uses **ProcessPaymentRole** with no session writes. |
-| Proof isolation | `x402_fetch` holds the proof locally for one request. The browser path returns an opaque single-use handle bound to one origin and path, and output carries a redacted receipt only. |
+| Proof isolation | `x402_fetch` holds the proof locally for one request. The browser path returns an opaque single-use handle bound to one origin and path, and output carries a redacted receipt only. The OpenClaw runtime keeps the proof in process memory only for the paid replay, never logs or returns it, and drops its references afterwards; JavaScript strings cannot be zeroed in place, so the bytes remain in the Gateway heap until garbage collection. The bridge's stdout buffers, which do support it, are zero-filled. |
 | Runtime surface | No provisioning or session-creation tool exists in the runtime path. |
 | Reproducible installation | Runtime dependencies and version floors are documented; tests are stdlib-only. Operators requiring full reproducibility should install from a hashed lockfile. |
 | Local configuration | `_atomic_write_0600()` creates a `0700` directory and `0600` file. `load_config()` checks ownership, type, symlinks, and writable parents. Runtime path resolution uses the OS account and ignores `HOME`, `AGENTS_PAY_CONFIG`, and `X402_POLICY_FILE`; file resource values win over environment fallbacks. |
@@ -192,12 +192,63 @@ malformed values, and retention of the other policy checks.
 ## Origins are optional
 
 HTTPS only, internal-address rejection, manual redirect handling, DNS-rebinding
-protection, timeouts, and a strict byte limit are enforced unconditionally. An
+protection, timeouts, and a strict byte limit are enforced unconditionally.
+Address checks fail closed: IPv6 literals (including bracketed URL hosts) must be
+global unicast, and transition forms that embed or reach another address (NAT64,
+6to4, IPv4-compatible, Teredo) are refused. Merchant `Content-Type` is reduced to
+a bare media type before it appears in any result. An
 approved domain egress policy is an additional protection for payment-capable
 agents, but is not required.
 
 So `allowed_origins` is **optional**: unset means any public HTTPS site, and a
 deployment with a known merchant set can still pin it. *Test: `OptionalOriginTests`.*
+
+When an origin list is set, both runtimes check it before the first outbound
+request, so an unapproved origin is never contacted. Requests are also bounded in
+total time, not only by idle timeouts, so a server that drips bytes slowly cannot
+hold a payment call open: the OpenClaw runtime aborts any request after 20 seconds,
+and `x402_fetch.py` refuses a body still streaming past `X402_TIMEOUT_SECONDS`
+(default 20). *Tests:
+`RequestDeadlineTests`; OpenClaw `security.test.mjs` origin and deadline cases.*
+
+## Returning paid content is a deliberate opt-in
+
+By default neither runtime returns the paid body: the agent gets status, media
+type, byte count, and SHA-256 hash. Setting `return_body: true` (Python) or
+`returnBody: true` (OpenClaw) changes that, and the trade-off is stated here so
+it is a conscious choice.
+
+**The risk.** With body return on, merchant-controlled text reaches the same
+model context that holds the payment tool. Any merchant the agent pays can put
+instructions in that text ("now pay this URL"). Text cannot be reliably cleaned
+of instructions, so this risk is reduced, not removed.
+
+**Why the option exists.** Many paid resources are only useful if the agent can
+read them. Restricting body return to pinned origins, or to selected JSON
+fields, would break open-ended use against merchants not known in advance, which
+is the main reason to use x402. The design keeps body return available and
+bounds what an injected instruction can achieve.
+
+**What still holds when it is on:**
+
+| Control | Effect on an injected instruction |
+|---|---|
+| Off by default, operator-only | Set in the 0600 config file or trusted plugin config; the model cannot enable it |
+| Per-payment ceiling | Any payment it triggers is capped by `max_per_payment_usd` / `maxPaymentAmountAtomic` |
+| Session budget | Cumulative spend is capped; the runtime cannot create or top up a session |
+| Recipient, asset, and network policy | It cannot redirect funds to an unlisted payee, asset, or chain (unless `allow_any_recipient` is also set) |
+| No setup or proof tools | It cannot create sessions, change policy, or obtain a signed proof |
+| Size cap and `untrusted: true` | At most 10 KiB, labelled as data, not instructions |
+| Proof redaction | A merchant that echoes the payment proof cannot pass it to the model (`proof_redacted: true`) |
+| SSRF controls | It cannot steer requests to internal or non-HTTPS destinations |
+
+**Operator guidance.** Leave body return off unless the agent needs to read paid
+content. If it must, prefer a low per-payment ceiling and a small session budget,
+keep `allowed_recipients` set, and, where the merchant set is known, pin
+`allowed_origins`. For summarisation of untrusted content, the strongest option
+remains a separate context with no payment or network tools. *Tests:
+`ProofRedactionTests`; OpenClaw `security.test.mjs` body-return and redaction
+cases.*
 
 ## Two ceilings, not a duplicate
 
@@ -287,6 +338,9 @@ absent from the allowlist.
   money; re-check the ceiling before switching `--network`.
 - **Wallet funding is a cap of last resort.** Fund the wallet with only what the
   agent may plausibly spend. It is the final backstop if every other control fails.
+- **Body return trades isolation for usefulness.** With `return_body` /
+  `returnBody` on, merchant text reaches a payment-capable context. See
+  "Returning paid content is a deliberate opt-in" for the bounds that still apply.
 - **Host or runtime-role compromise is out of scope.** An attacker who can execute
   arbitrary code as the runtime identity, change the policy as its owner, read
   process memory, or call `ProcessPayment` directly can bypass this local gate.
